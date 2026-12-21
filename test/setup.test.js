@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { OrchestratorError } from '../orchestrator.js';
 import {
   buildEnvFile,
   runChecks,
+  runProgram,
+  testClaude,
   testRepo,
   validateBranch,
+  validateClaudeBin,
   validateHost,
   validateRepo,
   validateSettings,
@@ -290,4 +293,130 @@ test('refuses a bad provider or host before running anything', async () => {
 
 test('the setup files exist next to each other', () => {
   assert.ok(existsSync(new URL('../.env.example', import.meta.url)));
+});
+
+// ---------- the Claude Code location ----------
+
+const CLAUDE_FILE = process.platform === 'win32' ? 'claude.exe' : 'claude';
+
+// A folder with a file that is called claude, and a few that are not
+function claudeFolder(name = 'claude-home') {
+  const folder = join(workDir, name);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, CLAUDE_FILE), 'not really claude');
+  writeFileSync(join(folder, 'notclaude.exe'), 'x');
+  writeFileSync(join(folder, 'claude.txt'), 'x');
+  return folder;
+}
+
+test('the Claude Code location is optional', () => {
+  for (const empty of [undefined, null, '', '   ']) assert.equal(validateClaudeBin(empty), undefined);
+  assert.equal('CLAUDE_BIN' in validateSettings({ repo: 'git@github.com:a/b.git', claudeBin: '' }), false);
+});
+
+test('accepts the folder that has claude, or the file itself, and returns the file', () => {
+  const folder = claudeFolder();
+  const file = join(folder, CLAUDE_FILE);
+
+  assert.equal(validateClaudeBin(folder), resolve(file));
+  assert.equal(validateClaudeBin(`  ${folder}  `), resolve(file));
+  assert.equal(validateClaudeBin(file), resolve(file));
+  assert.equal(validateSettings({ repo: 'git@github.com:a/b.git', claudeBin: folder }).CLAUDE_BIN, resolve(file));
+});
+
+test('refuses a location that is not an existing claude executable', () => {
+  const folder = claudeFolder();
+  const empty = join(workDir, 'empty-folder');
+  mkdirSync(empty);
+
+  const refused = [
+    ['relative path', 'bin/claude', /full path/],
+    ['relative dot path', '.\\claude.exe', /full path/],
+    ['does not exist', join(workDir, 'nope', CLAUDE_FILE), /does not exist/],
+    ['folder without claude', empty, /no ${CLAUDE_FILE}|There is no/],
+    ['some other program', join(folder, 'notclaude.exe'), /has to be called/],
+    ['almost the name', join(folder, 'claude.txt'), /has to be called/],
+    ['quote', `${folder}"`, /not allowed/],
+    ['dollar sign', `${folder}$HOME`, /not allowed/],
+    ['comment mark', `${folder}#`, /not allowed/],
+    ['line break', `${folder}\nGIT_PROVIDER=gitlab`, /line breaks/],
+    ['not text', 42, /not valid/],
+    ['too long', 'C:\\' + 'a'.repeat(600), /too long/],
+  ];
+  for (const [label, value, message] of refused) {
+    assert.throws(() => validateClaudeBin(value), (error) => error instanceof OrchestratorError && message.test(error.message), label);
+  }
+});
+
+test('starts the chosen executable to prove it works', async () => {
+  const good = await testClaude('x', async (command, args) => ({ ok: command === 'x' && args[0] === '--version', stdout: '2.1.258 (Claude Code)\n' }));
+  assert.deepEqual(good, { ok: true, message: 'Claude Code 2.1.258 (Claude Code)' });
+
+  assert.match((await testClaude('x', async () => ({ ok: false, notFound: true }))).message, /could not be started/);
+  assert.match((await testClaude('x', async () => ({ ok: false, timedOut: true }))).message, /in time/);
+  const wrong = await testClaude('x', async () => ({ ok: false, code: 1 }));
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.message, /did not answer like Claude Code/);
+});
+
+test('a location typed in the form is tried first, and is not suggested again', async () => {
+  const folder = claudeFolder();
+  const file = resolve(join(folder, CLAUDE_FILE));
+  const { run, calls } = machine({ git: ok('git version 2'), [file]: ok(loggedIn), claude: ok(loggedIn), gh: ok() });
+
+  const checks = byId(await runChecks({ claudeBin: folder, env: {}, run }));
+  assert.equal(checks.claude.status, 'ok');
+  assert.equal(checks.claude.suggestPath, undefined);
+  assert.equal(calls.find((c) => c[1] === 'auth' && c[0] !== 'gh')[0], file);
+});
+
+test('suggests saving a Claude Code that works but is not on the PATH', async () => {
+  const bin = 'C:\\tools\\claude.exe';
+  const { run } = machine({ git: ok('git version 2'), [bin]: ok(loggedIn), gh: ok() });
+  const checks = byId(await runChecks({ env: { CLAUDE_BIN: bin }, run }));
+  assert.equal(checks.claude.suggestPath, bin);
+});
+
+test('does not suggest anything when claude works by name', async () => {
+  const { run } = machine({ git: ok('git version 2'), claude: ok(loggedIn), gh: ok() });
+  const checks = byId(await runChecks({ env: {}, run }));
+  assert.equal(checks.claude.status, 'ok');
+  assert.equal(checks.claude.suggestPath, undefined);
+});
+
+test('a wrong location is reported as a failed check instead of an error, and nothing is run for it', async () => {
+  const { run, calls } = machine({ git: ok('git version 2'), claude: ok(loggedIn), gh: ok() });
+  const checks = byId(await runChecks({ claudeBin: 'not/absolute', env: {}, run }));
+
+  assert.equal(checks.claude.status, 'fail');
+  assert.match(checks.claude.detail, /full path/);
+  assert.equal(calls.some((c) => c[0] === 'claude' || c[0] === 'not/absolute'), false);
+});
+
+test('a path with spaces survives the .env file', () => {
+  const path = join(workDir, 'spaced.env');
+  const value = 'C:\\Program Files\\Claude Code\\claude.exe';
+  writeEnvFile({ CLAUDE_BIN: value }, path);
+
+  const before = process.env.CLAUDE_BIN;
+  delete process.env.CLAUDE_BIN;
+  process.loadEnvFile(path);
+  const read = process.env.CLAUDE_BIN;
+  if (before === undefined) delete process.env.CLAUDE_BIN;
+  else process.env.CLAUDE_BIN = before;
+  assert.equal(read, value);
+});
+
+test('running something that is not a program is an answer, never an exception', async () => {
+  const notAProgram = join(workDir, process.platform === 'win32' ? 'text.exe' : 'text');
+  writeFileSync(notAProgram, 'just text');
+
+  for (const command of [notAProgram, join(workDir, 'missing-program'), 'definitely-not-installed-anywhere']) {
+    const result = await runProgram(command, ['--version']);
+    assert.equal(result.ok, false, command);
+    assert.equal(result.notFound, true, command);
+  }
+  const fine = await runProgram(process.execPath, ['--version']);
+  assert.equal(fine.ok, true);
+  assert.match(fine.stdout, /^v\d+/);
 });

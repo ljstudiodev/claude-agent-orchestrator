@@ -27,6 +27,10 @@ const TEXT = {
     repoHint: 'The repository the agents will work on. Do not put a password or token in it: sign in with gh or glab instead.',
     base: 'Base branch',
     baseHint: 'Agents start from it, and pull requests go to it.',
+    claudeBin: 'Claude Code location',
+    claudeBinPlaceholder: 'Optional: the folder that has claude.exe, or the full path to it',
+    claudeBinHint: 'Leave empty to use the Claude Code that comes with this project. Set it to use a specific one, or so that "node index.js open" finds it when "claude" is not on your PATH.',
+    claudeBinFound: (path) => `Found at ${path}. It was filled in for you.`,
     prefix: 'Work branch prefix',
     prefixHint: 'Each task gets its own branch, for example feature/my-task.',
     test: 'Test access',
@@ -91,7 +95,11 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
   const repo = input('repo', '', TEXT.form.repoPlaceholder);
   const base = input('base', defaults.base);
   const prefix = input('prefix', defaults.prefix);
+  const claudeBin = input('claudeBin', '', TEXT.form.claudeBinPlaceholder);
 
+  const claudeHint = el('div', 'hint', TEXT.form.claudeBinHint);
+  const claudeField = field('f-claude', TEXT.form.claudeBin, claudeBin);
+  claudeField.append(claudeHint);
   const hostField = field('f-host', TEXT.form.gitlabHost, gitlabHost, TEXT.form.gitlabHostHint);
   hostField.hidden = provider.value !== 'gitlab';
 
@@ -111,6 +119,7 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
     field('f-repo', TEXT.form.repo, repo, TEXT.form.repoHint),
     field('f-base', TEXT.form.base, base, TEXT.form.baseHint),
     field('f-prefix', TEXT.form.prefix, prefix, TEXT.form.prefixHint),
+    claudeField,
     buttons,
     result,
     el('p', 'hint', TEXT.form.writes),
@@ -127,6 +136,7 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
     prefix: prefix.value,
     provider: provider.value,
     gitlabHost: provider.value === 'gitlab' ? gitlabHost.value : '',
+    claudeBin: claudeBin.value,
   });
 
   function showResult(message, kind) {
@@ -175,9 +185,13 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
 
     const query = new URLSearchParams({ provider: provider.value });
     if (provider.value === 'gitlab' && gitlabHost.value.trim()) query.set('gitlabHost', gitlabHost.value.trim());
+    if (claudeBin.value.trim()) query.set('claudeBin', claudeBin.value.trim());
     try {
       const { checks } = await getJson(`/api/setup/checks?${query}`);
-      if (run === checkRun) checksList.replaceChildren(...checks.map(checkRow));
+      if (run === checkRun) {
+        checksList.replaceChildren(...checks.map(checkRow));
+        suggestClaude(checks);
+      }
     } catch (error) {
       if (run === checkRun) checksList.replaceChildren(el('div', 'check-loading', `${TEXT.checks.failed}: ${error.message}`));
     } finally {
@@ -185,7 +199,21 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
     }
   }
 
+  // Claude Code was found outside the PATH: offer its location, unless the person already typed one
+  let claudeTouched = false;
+  claudeBin.addEventListener('input', () => (claudeTouched = true));
+  function suggestClaude(checks) {
+    const suggested = checks.find((check) => check.id === 'claude')?.suggestPath;
+    if (!suggested || claudeTouched || claudeBin.value.trim()) return;
+    claudeBin.value = suggested;
+    claudeHint.textContent = TEXT.form.claudeBinFound(suggested);
+  }
+
   recheck.addEventListener('click', loadChecks);
+  claudeBin.addEventListener('change', () => {
+    claudeHint.textContent = TEXT.form.claudeBinHint;
+    loadChecks();
+  });
   provider.addEventListener('change', () => {
     hostField.hidden = provider.value !== 'gitlab';
     loadChecks();

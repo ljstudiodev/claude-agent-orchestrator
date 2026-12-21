@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createDashboard } from '../dashboard.js';
 import { needsSetup } from '../setup.js';
@@ -75,8 +75,8 @@ async function startSetupDashboard(setupTools) {
 }
 
 // Tools that record what they were asked and answer what the test says
-function fakeTools({ access = { ok: true, message: 'Found the main branch.' }, delay = 0 } = {}) {
-  const seen = { checks: [], tests: [], writes: [] };
+function fakeTools({ access = { ok: true, message: 'Found the main branch.' }, claude = { ok: true, message: 'Claude Code 2.1.258' }, delay = 0 } = {}) {
+  const seen = { checks: [], tests: [], writes: [], claude: [] };
   return {
     seen,
     tools: {
@@ -88,6 +88,10 @@ function fakeTools({ access = { ok: true, message: 'Found the main branch.' }, d
         seen.tests.push(input);
         if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
         return access;
+      },
+      testClaude: async (path) => {
+        seen.claude.push(path);
+        return claude;
       },
       writeEnvFile: (settings) => {
         seen.writes.push(settings);
@@ -153,10 +157,10 @@ test('checks run for the chosen provider and refuse a bad one', async () => {
   const github = await app.get('/api/setup/checks');
   assert.equal(github.status, 200);
   assert.equal(github.json.checks[0].id, 'git');
-  assert.deepEqual(seen.checks[0], { provider: 'github', gitlabHost: undefined });
+  assert.deepEqual(seen.checks[0], { provider: 'github', gitlabHost: undefined, claudeBin: undefined });
 
   await app.get('/api/setup/checks?provider=gitlab&gitlabHost=gitlab.acme.com');
-  assert.deepEqual(seen.checks[1], { provider: 'gitlab', gitlabHost: 'gitlab.acme.com' });
+  assert.deepEqual(seen.checks[1], { provider: 'gitlab', gitlabHost: 'gitlab.acme.com', claudeBin: undefined });
 });
 
 test('the repository test validates the form and reports what git found', async () => {
@@ -232,6 +236,68 @@ test('after saving, the setup is closed and the normal API takes over', async ()
   assert.equal((await app.post('/api/setup/test', VALID)).status, 409);
 });
 
+// ---------- the Claude Code location ----------
+
+const CLAUDE_FILE = process.platform === 'win32' ? 'claude.exe' : 'claude';
+const claudeDir = join(workDir, 'claude-bin');
+mkdirSync(claudeDir);
+// Any program will do for a test: it only has to be called claude and answer --version
+copyFileSync(process.execPath, join(claudeDir, CLAUDE_FILE));
+
+test('a chosen Claude Code is tested, saved as CLAUDE_BIN, and passed to the checks', async () => {
+  const { tools, seen } = fakeTools();
+  const app = await startSetupDashboard(tools);
+
+  await app.get(`/api/setup/checks?claudeBin=${encodeURIComponent(claudeDir)}`);
+  assert.equal(seen.checks[0].claudeBin, claudeDir);
+
+  const tested = await app.post('/api/setup/test', { ...VALID, claudeBin: claudeDir });
+  assert.equal(tested.json.ok, true);
+  assert.equal(tested.json.message, 'Claude Code 2.1.258 · Found the main branch.');
+  assert.deepEqual(seen.claude, [resolve(claudeDir, CLAUDE_FILE)]);
+  assert.equal(seen.writes.length, 0);
+
+  const saved = await app.post('/api/setup/save', { ...VALID, claudeBin: claudeDir });
+  assert.equal(saved.status, 200);
+  assert.equal(seen.writes[0].CLAUDE_BIN, resolve(claudeDir, CLAUDE_FILE));
+});
+
+test('without a chosen Claude Code nothing is run for it and CLAUDE_BIN is not saved', async () => {
+  const { tools, seen } = fakeTools();
+  const app = await startSetupDashboard(tools);
+
+  await app.post('/api/setup/save', VALID);
+  assert.deepEqual(seen.claude, []);
+  assert.equal('CLAUDE_BIN' in seen.writes[0], false);
+});
+
+test('a Claude Code that does not start stops the test and the save, and nothing is written', async () => {
+  const { tools, seen } = fakeTools({ claude: { ok: false, message: 'That file did not answer like Claude Code.' } });
+  const app = await startSetupDashboard(tools);
+
+  const tested = await app.post('/api/setup/test', { ...VALID, claudeBin: claudeDir });
+  assert.equal(tested.json.ok, false);
+  assert.match(tested.json.message, /did not answer like Claude Code/);
+  assert.equal(seen.tests.length, 0, 'the repository is not tested before Claude Code works');
+
+  const saved = await app.post('/api/setup/save', { ...VALID, claudeBin: claudeDir });
+  assert.equal(saved.status, 422);
+  assert.equal(seen.writes.length, 0);
+});
+
+test('a bad Claude Code location is refused before anything runs', async () => {
+  const { tools, seen } = fakeTools();
+  const app = await startSetupDashboard(tools);
+
+  for (const claudeBin of ['relative/claude', join(workDir, 'nope'), process.execPath, `${claudeDir}"`]) {
+    for (const path of ['/api/setup/test', '/api/setup/save']) {
+      assert.equal((await app.post(path, { ...VALID, claudeBin })).status, 400, `${path} ${claudeBin}`);
+    }
+  }
+  assert.deepEqual(seen.claude, []);
+  assert.equal(seen.writes.length, 0);
+});
+
 // ---------- the whole flow, with real git and the real .env file ----------
 
 test('full first run: local repository, real git, real .env, then a working dashboard', async () => {
@@ -265,12 +331,22 @@ test('full first run: local repository, real git, real .env, then a working dash
   assert.match(noBranch.json.message, /no branch called "develop"/);
 
   // The right one is saved
-  const saved = await app.post('/api/setup/save', { ...VALID, repo: remote });
+  // A Claude Code location that is not what it says is caught by really starting it
+  const fake = join(workDir, 'fake-claude');
+  mkdirSync(fake);
+  writeFileSync(join(fake, CLAUDE_FILE), 'this is not an executable');
+  const broken = await app.post('/api/setup/save', { ...VALID, repo: remote, claudeBin: fake });
+  assert.equal(broken.status, 422);
+  assert.match(broken.json.error, /could not be started|did not answer/);
+  assert.equal(needsSetup(), true);
+
+  const saved = await app.post('/api/setup/save', { ...VALID, repo: remote, claudeBin: claudeDir });
   assert.equal(saved.status, 200, saved.text);
   assert.equal(needsSetup(), false);
 
   const env = readFileSync(join(workDir, '.env'), 'utf8');
   assert.match(env, new RegExp(`^REPO_URL=${remote.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$`, 'm'));
+  assert.ok(env.split('\n').includes(`CLAUDE_BIN=${resolve(claudeDir, CLAUDE_FILE)}`), 'the Claude Code file is remembered');
   assert.match(env, /^BRANCH_BASE=main$/m);
   assert.match(env, /^GIT_PROVIDER=github$/m);
   assert.match(env, /^# Access to Claude/m, 'the comments of the template are kept');

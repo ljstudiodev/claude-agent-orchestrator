@@ -5,9 +5,10 @@
 // Credentials are never asked for or stored here: the checks only look at whether the Claude,
 // GitHub and GitLab logins are already done, and say how to do them when they are not.
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OrchestratorError } from './orchestrator.js';
 
@@ -30,19 +31,30 @@ export const needsSetup = () => !existsSync(envFilePath());
 // ---------- running programs ----------
 
 // Runs a program without a shell, with a time limit. Never throws: the answer says what happened.
+// "notFound" covers everything that means the program could not be started at all: no such file
+// (ENOENT), a .cmd/.bat that needs a shell (EINVAL), no permission (EACCES) or a file that is
+// not a program (UNKNOWN on Windows, ENOEXEC elsewhere).
+const CANNOT_START = new Set(['ENOENT', 'EINVAL', 'EACCES', 'UNKNOWN', 'ENOEXEC', 'EFTYPE']);
+
 export function runProgram(command, args, { timeout = CHECK_TIMEOUT_MS, env = process.env } = {}) {
   return new Promise((resolveRun) => {
-    execFile(command, args, { timeout, env, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    const answer = (error, stdout, stderr) =>
       resolveRun({
         ok: !error,
         code: error ? (typeof error.code === 'number' ? error.code : null) : 0,
-        // ENOENT: no such program. EINVAL: a .cmd/.bat file, which cannot run without a shell
-        notFound: error?.code === 'ENOENT' || error?.code === 'EINVAL',
+        notFound: CANNOT_START.has(error?.code),
         timedOut: Boolean(error?.killed),
         stdout: String(stdout ?? ''),
         stderr: String(stderr ?? ''),
       });
-    });
+
+    // On Windows, trying to start something that is not a program throws here instead of
+    // reporting it through the callback
+    try {
+      execFile(command, args, { timeout, env, windowsHide: true, maxBuffer: 1024 * 1024 }, answer);
+    } catch (error) {
+      answer(error, '', '');
+    }
   });
 }
 
@@ -109,6 +121,46 @@ export function validateHost(value) {
   return host;
 }
 
+// The Claude Code executable: a folder that has it, or the file itself. Optional (empty means
+// "use the one that comes with the project"). Only a file called claude / claude.exe is accepted,
+// so this can never point at some other program.
+const CLAUDE_FILE = process.platform === 'win32' ? 'claude.exe' : 'claude';
+
+export function validateClaudeBin(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return undefined;
+  if (typeof value !== 'string') fail('The Claude Code location is not valid.');
+  let path = value.trim();
+  if (path.length > 500) fail('The Claude Code location is too long.');
+  if (/[\u0000-\u001f\u007f]/.test(path)) fail('The Claude Code location cannot contain line breaks.');
+  if (/["'`#$]/.test(path)) fail('The Claude Code location has characters that are not allowed.');
+  if (!isAbsolute(path)) fail('Use the full path, for example C:\\Users\\you\\.local\\bin.');
+
+  path = resolve(path);
+  let stats;
+  try {
+    stats = statSync(path);
+  } catch {
+    fail('That folder or file does not exist.');
+  }
+  if (stats.isDirectory()) {
+    path = join(path, CLAUDE_FILE);
+    if (!existsSync(path)) fail(`There is no ${CLAUDE_FILE} in that folder.`);
+  }
+  if (!statSync(path).isFile() || !/^claude(\.exe)?$/i.test(basename(path))) {
+    fail(`The file has to be called ${CLAUDE_FILE}.`);
+  }
+  return path;
+}
+
+// Runs "<claude> --version": proves the file starts, and says which version it is
+export async function testClaude(path, run = runProgram) {
+  const result = await run(path, ['--version']);
+  if (result.ok) return { ok: true, message: `Claude Code ${result.stdout.trim().slice(0, 60)}` };
+  if (result.notFound) return { ok: false, message: 'That file could not be started.' };
+  if (result.timedOut) return { ok: false, message: 'Claude Code did not answer in time.' };
+  return { ok: false, message: 'That file did not answer like Claude Code.' };
+}
+
 // Turns what the form sent into the values that go in the .env file
 export function validateSettings(input = {}) {
   const provider = String(input.provider ?? DEFAULTS.provider).toLowerCase();
@@ -120,6 +172,8 @@ export function validateSettings(input = {}) {
     BRANCH_WORK_PREFIX: validateBranch(input.prefix ?? DEFAULTS.prefix, 'The work branch prefix'),
     GIT_PROVIDER: provider,
   };
+  const claudeBin = validateClaudeBin(input.claudeBin);
+  if (claudeBin) settings.CLAUDE_BIN = claudeBin;
   // Only a company-hosted GitLab needs a host
   if (provider === 'gitlab' && typeof input.gitlabHost === 'string' && input.gitlabHost.trim()) {
     settings.GITLAB_HOST = validateHost(input.gitlabHost);
@@ -152,29 +206,38 @@ const quote = (path) => (/\s/.test(path) ? `"${path}"` : path);
 
 // Where a Claude Code executable can be found: the one set in CLAUDE_BIN, the one on the PATH,
 // and the one that comes with the Agent SDK
-function claudeCandidates(env) {
+// "kind" says where it came from. Only "chosen" and "local" are worth saving in the .env file:
+// "path" already works by name, and the bundled one is what the Agent SDK uses by default.
+function claudeCandidates(env, chosen) {
   const list = [];
-  if (env.CLAUDE_BIN) list.push(env.CLAUDE_BIN);
-  list.push('claude');
+  if (chosen) list.push({ path: chosen, kind: 'chosen' });
+  if (env.CLAUDE_BIN) list.push({ path: env.CLAUDE_BIN, kind: 'env' });
+  list.push({ path: 'claude', kind: 'path' });
+  // Where the installer of Claude Code puts it, often missing from the PATH
+  const local = join(homedir(), '.local', 'bin', CLAUDE_FILE);
+  if (existsSync(local)) list.push({ path: local, kind: 'local' });
   try {
     const require = createRequire(import.meta.url);
     const folder = dirname(require.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`));
-    list.push(join(folder, process.platform === 'win32' ? 'claude.exe' : 'claude'));
+    list.push({ path: join(folder, CLAUDE_FILE), kind: 'bundled' });
   } catch {
     // the SDK's own executable is not installed for this platform
   }
   return list;
 }
 
-async function checkClaude(env, run) {
+async function checkClaude(env, run, chosen) {
   const base = { id: 'claude', label: 'Claude sign-in', required: true };
 
   // An API key counts as a way in; its value is never read out or shown
   if (env.ANTHROPIC_API_KEY) return { ...base, status: 'ok', detail: 'Using the ANTHROPIC_API_KEY set in your environment.' };
 
-  for (const bin of claudeCandidates(env)) {
+  for (const { path: bin, kind } of claudeCandidates(env, chosen)) {
     const result = await run(bin, ['auth', 'status']);
     if (result.notFound) continue;
+
+    // Found, but not by name: the .env file can remember where, so "open" works from a terminal too
+    const found = kind === 'local' || (kind === 'env' && !chosen) ? { suggestPath: bin } : {};
 
     let loggedIn;
     let method;
@@ -187,9 +250,9 @@ async function checkClaude(env, run) {
     }
 
     const login = `${quote(bin)} auth login`;
-    if (loggedIn) return { ...base, status: 'ok', detail: `Signed in${method ? ` (${method})` : ''}.` };
-    if (loggedIn === false) return { ...base, status: 'fail', detail: 'Not signed in yet.', fix: login };
-    return { ...base, status: 'warn', detail: 'Could not tell whether you are signed in.', fix: login };
+    if (loggedIn) return { ...base, ...found, status: 'ok', detail: `Signed in${method ? ` (${method})` : ''}.` };
+    if (loggedIn === false) return { ...base, ...found, status: 'fail', detail: 'Not signed in yet.', fix: login };
+    return { ...base, ...found, status: 'warn', detail: 'Could not tell whether you are signed in.', fix: login };
   }
 
   return {
@@ -221,10 +284,20 @@ async function checkProvider(provider, host, run) {
 }
 
 // provider and host come from the form; both are validated before they reach a command
-export async function runChecks({ provider = DEFAULTS.provider, gitlabHost, env = process.env, run = runProgram } = {}) {
+export async function runChecks({ provider = DEFAULTS.provider, gitlabHost, claudeBin, env = process.env, run = runProgram } = {}) {
   if (!PROVIDERS[provider]) fail('Choose GitHub or GitLab.');
   const host = provider === 'gitlab' && gitlabHost ? validateHost(gitlabHost) : undefined;
-  return Promise.all([checkGit(run), checkClaude(env, run), checkProvider(provider, host, run)]);
+
+  // A location typed in the form is checked first; a wrong one is reported, not thrown, because
+  // the person may still be typing it
+  let claude;
+  try {
+    claude = checkClaude(env, run, validateClaudeBin(claudeBin));
+  } catch (error) {
+    if (!(error instanceof OrchestratorError)) throw error;
+    claude = Promise.resolve({ id: 'claude', label: 'Claude sign-in', required: true, status: 'fail', detail: error.message });
+  }
+  return Promise.all([checkGit(run), claude, checkProvider(provider, host, run)]);
 }
 
 // ---------- writing the .env file ----------

@@ -51,6 +51,7 @@ class RequestError extends Error {
 const REAL_SETUP_TOOLS = {
   runChecks: setup.runChecks,
   testRepo: setup.testRepo,
+  testClaude: setup.testClaude,
   writeEnvFile: setup.writeEnvFile,
   // Reads the .env file that was just written
   loadConfig() {
@@ -345,6 +346,7 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
       const checks = await setupTools.runChecks({
         provider: searchParams.get('provider') ?? setup.DEFAULTS.provider,
         gitlabHost: searchParams.get('gitlabHost') || undefined,
+        claudeBin: searchParams.get('claudeBin') || undefined,
       });
       return sendJson(res, 200, { checks });
     }
@@ -354,12 +356,20 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
       const settings = setup.validateSettings(await readJson(req));
       const access = { repo: settings.REPO_URL, base: settings.BRANCH_BASE };
 
-      if (pathname === '/api/setup/test') return sendJson(res, 200, await setupTools.testRepo(access));
+      // The Claude Code file, when one was chosen, has to start before anything is saved
+      const claude = settings.CLAUDE_BIN ? await setupTools.testClaude(settings.CLAUDE_BIN) : null;
+
+      if (pathname === '/api/setup/test') {
+        if (claude && !claude.ok) return sendJson(res, 200, claude);
+        const repo = await setupTools.testRepo(access);
+        return sendJson(res, 200, claude && repo.ok ? { ...repo, message: `${claude.message} · ${repo.message}` } : repo);
+      }
 
       // Saving checks the access again itself: it does not take the browser's word for it
       if (saving) return sendError(res, 409, 'The setup is already being saved');
       saving = true;
       try {
+        if (claude && !claude.ok) return sendJson(res, 422, { error: claude.message });
         const result = await setupTools.testRepo(access);
         if (!result.ok) return sendJson(res, 422, { error: result.message });
         setupTools.writeEnvFile(settings);
