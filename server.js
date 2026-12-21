@@ -1,5 +1,5 @@
 // Dashboard local: mostra os agentes em abas, com o log ao vivo.
-// Uso: node server.js   (ou: npm run dashboard)
+// Uso: npm run dashboard   (ou: npm run dev, que reinicia ao editar o codigo do servidor)
 //
 // Somente leitura: nao cria, nao altera e nao apaga nada. Sem dependencias.
 import { createServer } from 'node:http';
@@ -7,12 +7,14 @@ import { readFile } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import * as orchestrator from './orchestrator.js';
+import { bold, cyan, dim, green, link, printError, row } from './terminal.js';
 
 try {
   process.loadEnvFile();
 } catch {
-  console.error('Nao achei o arquivo .env. Copie o .env.example para .env e preencha o REPO_URL.');
+  printError('Nao achei o arquivo .env', 'Copie o .env.example para .env e preencha o REPO_URL.');
   process.exit(1);
 }
 
@@ -20,7 +22,7 @@ let config;
 try {
   config = orchestrator.loadConfig();
 } catch (error) {
-  console.error(error.message);
+  printError(error.message, 'Confira o arquivo .env.');
   process.exit(1);
 }
 
@@ -226,13 +228,44 @@ const server = createServer((req, res) => {
 
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
-    console.error(`A porta ${PORT} ja esta em uso. Defina outra em DASHBOARD_PORT no .env.`);
+    printError(`A porta ${PORT} ja esta em uso`, 'Feche o outro dashboard ou defina outra porta em DASHBOARD_PORT no .env.');
   } else {
-    console.error(error.message);
+    printError(error.message);
   }
   process.exit(1);
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Dashboard em http://localhost:${PORT} (Ctrl+C para parar)`);
-});
+// O REPO_URL pode trazer usuario e senha (https://user:token@host/...): nunca vai para a tela
+function safeRepoUrl(repoUrl) {
+  try {
+    const url = new URL(repoUrl);
+    url.username = '';
+    url.password = '';
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return repoUrl; // formato scp (git@host:grupo/projeto.git): nao carrega senha
+  }
+}
+
+function printBanner() {
+  const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+  const url = `http://localhost:${PORT}/`;
+  const total = orchestrator.listAgentNames().length;
+  const agents = total
+    ? `${bold(total)} ${total === 1 ? 'agente' : 'agentes'} em ${dim(`${orchestrator.AGENTS_FOLDER}/`)}`
+    : `${dim('nenhum ainda, crie com')} ${cyan('node index.js create <tarefa>')}`;
+  const provider = config.providerName === 'gitlab' ? 'GitLab' : 'GitHub';
+
+  console.log();
+  console.log(`  ${green('●')} ${bold('Orquestrador de agentes')} ${dim(`v${version}`)}  ${dim('dashboard')}`);
+  console.log();
+  console.log(row('Local', cyan(link(url))));
+  console.log(row('Agentes', agents));
+  console.log(row('Repo', safeRepoUrl(config.repo), { icon: dim('➜') }));
+  console.log(row('Provedor', `${provider} ${dim(`(${config.provider.reviewName})`)} ${dim('·')} base ${bold(config.base)}`, { icon: dim('➜') }));
+  console.log();
+  console.log(`  ${dim('Segure Ctrl e clique no link para abrir  ·  Ctrl+C para parar')}`);
+  console.log();
+}
+
+server.listen(PORT, HOST, printBanner);

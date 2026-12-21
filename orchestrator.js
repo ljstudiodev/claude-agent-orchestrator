@@ -43,6 +43,7 @@ export function loadConfig(env = process.env) {
     repo: env.REPO_URL,
     base: env.BRANCH_BASE || 'main',
     provider,
+    providerName,
     // Pasta das branches de trabalho: <prefixo>/<tarefa>. Sem config, usa "feature"
     workPrefix: (env.BRANCH_WORK_PREFIX || 'feature').replace(/\/+$/, ''),
   };
