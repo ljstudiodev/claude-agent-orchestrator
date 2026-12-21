@@ -110,6 +110,25 @@ let view = null; // elements of the open panel
 let followLive = true;
 let reviewCache = {}; // name -> { at, value }
 
+// ---------- page scroll ----------
+// The page scrolls, not the boxes in it. "Following" means the reader is at the bottom, so new
+// lines keep it there; scrolling up stops that until they come back down.
+
+const nearBottom = (px) => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - px;
+const scrollToBottom = () => window.scrollTo(0, document.documentElement.scrollHeight);
+
+window.addEventListener(
+  'scroll',
+  () => {
+    if (view?.chat) view.chat.following = nearBottom(60);
+    if (view?.log) {
+      followLive = nearBottom(40);
+      view.follow.hidden = followLive;
+    }
+  },
+  { passive: true },
+);
+
 // ---------- utilities ----------
 
 function el(tag, className, text) {
@@ -359,15 +378,10 @@ function buildLogView() {
   view.body.replaceChildren(card);
   Object.assign(view, { live, follow, log });
 
-  log.addEventListener('scroll', () => {
-    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-    followLive = atBottom;
-    follow.hidden = atBottom;
-  });
   follow.addEventListener('click', () => {
     followLive = true;
     follow.hidden = true;
-    log.scrollTop = log.scrollHeight;
+    scrollToBottom();
   });
 
   followLive = true;
@@ -420,9 +434,6 @@ function buildChatView() {
   };
   view.chat = chat;
 
-  list.addEventListener('scroll', () => {
-    chat.following = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-  });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -456,7 +467,7 @@ function openChatStream() {
     chat.toolNames.clear();
     for (const event of data.events) renderChatEvent(chat, event);
     applyChatState(chat, data.state);
-    chat.list.scrollTop = chat.list.scrollHeight;
+    scrollToBottom();
   });
   source.addEventListener('event', (message) => {
     if (view?.chat === chat) renderChatEvent(chat, JSON.parse(message.data));
@@ -517,7 +528,7 @@ function showChatNote(chat, text, kind) {
 
 function addChatItem(chat, node) {
   chat.list.append(node);
-  if (chat.following) chat.list.scrollTop = chat.list.scrollHeight;
+  if (chat.following) scrollToBottom();
 }
 
 // Everything here comes from the agent or the model: textContent only, never HTML
@@ -677,7 +688,7 @@ function appendLog(text) {
   view.log.querySelector('.log-empty')?.remove();
   view.log.append(...lines.map(buildLine));
   while (view.log.childElementCount > MAX_LINES) view.log.firstElementChild.remove();
-  if (followLive) view.log.scrollTop = view.log.scrollHeight;
+  if (followLive) scrollToBottom();
 }
 
 function showEmptyLog() {
@@ -704,7 +715,7 @@ function openStream(name) {
     view.log.replaceChildren();
     appendLog(JSON.parse(event.data));
     showEmptyLog();
-    view.log.scrollTop = view.log.scrollHeight;
+    scrollToBottom();
   });
   source.addEventListener('append', (event) => appendLog(JSON.parse(event.data)));
   source.addEventListener('reset', () => view?.log?.replaceChildren());

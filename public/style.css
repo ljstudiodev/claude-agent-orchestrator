@@ -48,16 +48,22 @@
 
 * { box-sizing: border-box; }
 
-html, body { height: 100%; }
-
+/* The page itself scrolls (not the boxes inside it): the header stays at the top and the message
+   box stays at the bottom of the window while the conversation or the log grows between them. */
 body {
   margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 var(--sans);
 }
+
+.chrome { position: sticky; top: 0; z-index: 5; background: var(--bg); }
+/* On a narrow screen the header is tall; let it scroll away instead of eating the window */
+@media (max-width: 640px) { .chrome { position: static; } }
 
 /* ---------- top bar ---------- */
 
@@ -144,7 +150,6 @@ body {
 
 .panel {
   flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -180,13 +185,12 @@ body {
 
 .log-card {
   flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
-  overflow: hidden;
+  overflow: clip; /* rounds the corners without becoming a scroll box, so the composer can stick */
 }
 
 .log-bar {
@@ -210,7 +214,12 @@ body {
 .live.off::before { background: var(--danger); }
 
 .follow {
-  padding: 3px 10px;
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 6;
+  box-shadow: 0 6px 18px var(--shadow);
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-2);
@@ -224,10 +233,8 @@ body {
 
 .log {
   flex: 1;
-  min-height: 0;
   margin: 0;
   padding: 10px 0;
-  overflow: auto;
   font: 12.5px/1.6 var(--mono);
 }
 
@@ -311,7 +318,7 @@ body {
 .mode[aria-pressed="true"] { color: var(--text); background: var(--surface-2); border-color: var(--accent); }
 .mode:focus-visible, .btn:focus-visible, .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.mode-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mode-body { flex: 1; display: flex; flex-direction: column; }
 .mode-body > .log-card { flex: 1; }
 
 .btn {
@@ -341,8 +348,6 @@ body {
 
 .chat {
   flex: 1;
-  min-height: 0;
-  overflow: auto;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -407,6 +412,10 @@ body {
   align-items: flex-end;
   padding: 10px 14px;
   border-top: 1px solid var(--border);
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
 }
 .composer textarea {
   flex: 1;
