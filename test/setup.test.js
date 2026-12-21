@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { OrchestratorError, bundledClaudePath, ensureClaudeAvailable, loadConfig, resolveClaude } from '../orchestrator.js';
+import { OrchestratorError, bundledClaudePath, ensureClaudeAvailable, loadConfig, resolveClaude } from '../src/core/orchestrator.js';
 import {
   buildEnvFile,
   runChecks,
@@ -18,7 +18,7 @@ import {
   validateRepo,
   validateSettings,
   writeEnvFile,
-} from '../setup.js';
+} from '../src/server/setup.js';
 
 const workDir = mkdtempSync(join(tmpdir(), 'setup-test-'));
 

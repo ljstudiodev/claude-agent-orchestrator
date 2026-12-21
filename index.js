@@ -1,7 +1,7 @@
-// Orchestrator CLI: only reads the arguments, calls orchestrator.js and prints the result.
+// Orchestrator CLI: only reads the arguments, calls src/core/orchestrator.js and prints the result.
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
-import * as orchestrator from './orchestrator.js';
+import * as orchestrator from './src/core/orchestrator.js';
 
 process.loadEnvFile();
 

@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { z } from 'zod';
-import { MASTER_NAME, createMaster, masterPrompt, masterTools } from '../master.js';
-import * as orchestrator from '../orchestrator.js';
+import { MASTER_NAME, createMaster, masterPrompt, masterTools } from '../src/agents/master.js';
+import * as orchestrator from '../src/core/orchestrator.js';
 import { startDashboard } from '../support/dashboard-harness.js';
 import { fakeQuery } from '../support/fake-query.js';
 
@@ -132,7 +132,7 @@ test('the master runs with no built-in tools, its own tool server, and asks befo
     calls.writeDecision = write;
   });
   const master = createMaster({ config, ops, queryFn });
-  const session = master.start('Create an agent for the login bug');
+  const session = master.send('Create an agent for the login bug');
 
   await waitFor(() => session.state === 'needs_permission', 'needs_permission');
   const card = session.events.find((event) => event.type === 'permission');
@@ -154,8 +154,8 @@ test('the master runs with no built-in tools, its own tool server, and asks befo
 test('starting twice while it is active returns the same conversation', async () => {
   const { queryFn } = fakeQuery(() => new Promise(() => {}));
   const master = createMaster({ config, ops: recordingOps().ops, queryFn });
-  const first = master.start('hello');
-  assert.equal(master.start('again'), first);
+  const first = master.send('hello');
+  assert.equal(master.send('again'), first);
   master.stop();
 });
 
@@ -183,7 +183,7 @@ test('the master talks through the same routes as an agent, under a name no agen
   assert.equal((await app.post('/api/agents', { name: 'master' })).status, 400);
 
   assert.equal((await app.get('/api/agents/master/chat')).status, 404, 'no conversation before the first message');
-  assert.equal((await app.post('/api/agents/master/message', { text: 'hi' })).status, 404);
+  assert.equal((await app.post('/api/agents/master/interrupt', {})).status, 404, 'nothing to interrupt yet');
 
   const started = await app.post('/api/agents/master/start', { task: 'Create an agent for the login bug' });
   assert.equal(started.status, 200);

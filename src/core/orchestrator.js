@@ -119,12 +119,15 @@ const INVALID_NAME = (name) => `${name}: invalid name, use letters, numbers, - a
 // Validates the name coming from a command that requires a task
 function requireName(name) {
   if (!name) throw new OrchestratorError('Provide the task name.', { usage: true });
-  if (!isValidName(name)) throw new OrchestratorError(INVALID_NAME(name), { usage: true });
+  if (!isValidName(name)) throw new OrchestratorError(INVALID_NAME(name), { usage: true, code: 'invalid_name', params: { name } });
 }
 
 function requireFolder(name, folder) {
   if (!existsSync(folder)) {
-    throw new OrchestratorError(`The folder ${folder} does not exist. Run this first: node index.js create ${name}`);
+    throw new OrchestratorError(`The folder ${folder} does not exist. Run this first: node index.js create ${name}`, {
+      code: 'folderMissing',
+      params: { name },
+    });
   }
 }
 
@@ -144,32 +147,36 @@ function remoteBranchExists(config, branch) {
   return output.split('\n').some((line) => line.trim().endsWith(`\trefs/heads/${branch}`));
 }
 
-// Returns the reason the branch name cannot be used, or null if it is free
+// Returns why the branch name cannot be used ({ text, code, params }), or null if it is free
 function checkBranchIsFree(config, branch) {
   if (remoteBranchExists(config, branch)) {
-    return `the branch ${branch} already exists on the remote. Choose another task name`;
+    return { text: `the branch ${branch} already exists on the remote. Choose another task name`, code: 'branchTaken', params: { branch } };
   }
   // Git does not accept "x" and "x/y" at the same time
   if (remoteBranchExists(config, config.workPrefix)) {
-    return `the remote has a branch named "${config.workPrefix}", which conflicts with ${branch}. Change BRANCH_WORK_PREFIX`;
+    return {
+      text: `the remote has a branch named "${config.workPrefix}", which conflicts with ${branch}. Change BRANCH_WORK_PREFIX`,
+      code: 'prefixConflict',
+      params: { prefix: config.workPrefix, branch },
+    };
   }
   return null;
 }
 
-// Does not throw: returns { status: 'created' | 'skipped' | 'failed', message },
+// Does not throw: returns { status: 'created' | 'skipped' | 'failed', message, code?, params? },
 // because the CLI moves on to the next task even when one fails.
 export function createAgent(config, name, { stdio = 'inherit' } = {}) {
-  if (!isValidName(name)) return { status: 'failed', message: INVALID_NAME(name) };
+  if (!isValidName(name)) return { status: 'failed', message: INVALID_NAME(name), code: 'invalid_name', params: { name } };
 
   const folder = agentFolder(name);
   const branch = branchName(config, name);
 
-  if (existsSync(folder)) return { status: 'skipped', message: `${name}: the folder already exists, skipping` };
+  if (existsSync(folder)) return { status: 'skipped', message: `${name}: the folder already exists, skipping`, code: 'exists', params: { name } };
 
   try {
     // Validate before cloning: this way no half-made folder is left if the name is taken
     const problem = checkBranchIsFree(config, branch);
-    if (problem) return { status: 'failed', message: `${name}: ${problem}` };
+    if (problem) return { status: 'failed', message: `${name}: ${problem.text}`, code: problem.code, params: problem.params };
 
     git(['clone', '--branch', config.base, config.repo, folder], undefined, stdio);
     git(['checkout', '-b', branch], folder, stdio);
@@ -177,7 +184,7 @@ export function createAgent(config, name, { stdio = 'inherit' } = {}) {
   } catch {
     // Do not leave a broken clone behind, or the next "create" would skip the folder
     rmSync(folder, { recursive: true, force: true });
-    return { status: 'failed', message: `${name}: git failed, see the message above` };
+    return { status: 'failed', message: `${name}: git failed, see the message above`, code: 'gitFailed', params: { name } };
   }
 }
 
@@ -200,7 +207,7 @@ export function startLog(name, task) {
 
 // Extra Claude Code configuration: runs log-hook.js on every event
 export function logSettings(logFile) {
-  const hookScript = toPosix(fileURLToPath(new URL('./log-hook.js', import.meta.url)));
+  const hookScript = toPosix(fileURLToPath(new URL('../hooks/log-hook.js', import.meta.url)));
   const hook = { type: 'command', command: `node "${hookScript}" "${toPosix(logFile)}"` };
   return JSON.stringify({
     hooks: {
@@ -290,17 +297,19 @@ export function claudeArgs(config, { name, task }, logFile) {
 
 // ---------- pr: open the PR/MR ----------
 
-// Returns the reason the PR cannot be opened, or null if everything is fine
+// Returns why the PR cannot be opened ({ text, code, params }), or null if everything is fine
 function checkReadyForPr(config, folder, branch) {
   const current = gitOutput(['branch', '--show-current'], folder);
-  if (current !== branch) return `the current branch is "${current}", expected "${branch}"`;
+  if (current !== branch) {
+    return { text: `the current branch is "${current}", expected "${branch}"`, code: 'wrongBranch', params: { current, expected: branch } };
+  }
 
   if (gitOutput(['status', '--porcelain'], folder)) {
-    return 'there are uncommitted changes. Ask the agent to commit (or discard them) first';
+    return { text: 'there are uncommitted changes. Ask the agent to commit (or discard them) first', code: 'uncommitted' };
   }
 
   const ahead = Number(gitOutput(['rev-list', '--count', `origin/${config.base}..HEAD`], folder));
-  if (ahead === 0) return `there are no commits ahead of origin/${config.base}`;
+  if (ahead === 0) return { text: `there are no commits ahead of origin/${config.base}`, code: 'noCommits', params: { base: config.base } };
 
   return null;
 }
@@ -317,14 +326,17 @@ export function openPr(config, name, { stdio = 'inherit' } = {}) {
     git(['fetch', 'origin'], folder, stdio);
 
     const problem = checkReadyForPr(config, folder, branch);
-    if (problem) throw new OrchestratorError(`${name}: ${problem}`);
+    if (problem) throw new OrchestratorError(`${name}: ${problem.text}`, { code: problem.code, params: { name, ...problem.params } });
 
     git(['push', '-u', 'origin', branch], folder, stdio);
     config.provider.createReview({ folder, branch, base: config.base });
   } catch (error) {
     if (error instanceof OrchestratorError) throw error;
     if (error.friendly) throw new OrchestratorError(error.message);
-    throw new OrchestratorError(`${name}: failed to open the ${config.provider.reviewName}, see the message above`);
+    throw new OrchestratorError(`${name}: failed to open the ${config.provider.reviewName}, see the message above`, {
+      code: 'openReviewFailed',
+      params: { name, reviewName: config.provider.reviewName },
+    });
   }
 }
 
@@ -337,6 +349,7 @@ export function reviewState(config, folder, branch) {
   } catch (error) {
     throw new OrchestratorError(
       error.friendly ? error.message : `Failed to query the ${config.provider.reviewName}: ${error.message}`,
+      error.friendly ? {} : { code: 'reviewQueryFailed', params: { reviewName: config.provider.reviewName, reason: error.message } },
     );
   }
 }
@@ -354,7 +367,9 @@ export async function cleanAgent(
   const branch = branchName(config, name);
   const reviewName = config.provider.reviewName;
 
-  if (!existsSync(folder)) throw new OrchestratorError(`The folder ${folder} does not exist, nothing to clean.`);
+  if (!existsSync(folder)) {
+    throw new OrchestratorError(`The folder ${folder} does not exist, nothing to clean.`, { code: 'cleanFolderMissing', params: { name } });
+  }
 
   const state = reviewState(config, folder, branch);
   info(`${name}: ${reviewName} state = ${state ?? `no ${reviewName}`}`);
@@ -363,13 +378,14 @@ export async function cleanAgent(
     if (!force) {
       throw new OrchestratorError(
         `The ${reviewName} has not been merged yet, so I will not delete anything. Use --force to delete anyway.`,
-        { code: 'not_merged' },
+        { code: 'not_merged', params: { reviewName } },
       );
     }
-    if (!(await confirm(name))) throw new OrchestratorError('Wrong confirmation, cancelled.');
+    if (!(await confirm(name))) throw new OrchestratorError('Wrong confirmation, cancelled.', { code: 'wrongConfirmation' });
   } else if (gitOutput(['status', '--porcelain'], folder)) {
     throw new OrchestratorError(
       `${name}: the ${reviewName} was merged, but the folder has uncommitted changes. Check them before deleting.`,
+      { code: 'mergedDirty', params: { name, reviewName } },
     );
   }
 
@@ -381,7 +397,7 @@ export async function cleanAgent(
       info(`${name}: the branch ${branch} no longer exists on the remote`);
     }
   } catch {
-    throw new OrchestratorError(`${name}: failed to delete the remote branch, the folder was kept`);
+    throw new OrchestratorError(`${name}: failed to delete the remote branch, the folder was kept`, { code: 'remoteDeleteFailed', params: { name } });
   }
 
   // force: on Windows the files inside .git are read-only

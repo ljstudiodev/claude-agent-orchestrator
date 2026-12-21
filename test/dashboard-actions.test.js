@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import * as orchestrator from '../orchestrator.js';
+import * as orchestrator from '../src/core/orchestrator.js';
 import { startDashboard } from '../support/dashboard-harness.js';
 import { fakeQuery } from '../support/fake-query.js';
 
@@ -72,7 +72,9 @@ test('create refuses bad names before anything runs', async () => {
   }
   assert.equal((await app.post('/api/agents', { name: 42 })).status, 400);
   assert.equal((await app.post('/api/agents', {})).status, 400);
-  assert.equal((await app.post('/api/agents', { name: '../x' })).json.code, 'invalid_name');
+  const invalid = await app.post('/api/agents', { name: '../x' });
+  assert.equal(invalid.json.code, 'invalid_name');
+  assert.deepEqual(invalid.json.params, { name: '../x' });
   assert.equal(asked.length, 0);
 });
 
@@ -81,6 +83,7 @@ test('create says so when the agent already exists, without running anything', a
   const response = await app.post('/api/agents', { name: 'demo' });
   assert.equal(response.status, 409);
   assert.equal(response.json.code, 'exists');
+  assert.deepEqual(response.json.params, { name: 'demo' }, 'the page needs the name to say it in its language');
   assert.equal(asked.length, 0);
 });
 
@@ -208,6 +211,7 @@ test('an agent that is still working cannot be cleaned up', async () => {
   const response = await app.post('/api/agents/busy-one/clean', {});
   assert.equal(response.status, 409);
   assert.equal(response.json.code, 'running');
+  assert.deepEqual(response.json.params, { name: 'busy-one' });
   assert.equal((await app.post('/api/agents/busy-one/clean', { force: true, confirmName: 'busy-one' })).json.code, 'running', 'force does not get around it');
   assert.equal(asked.length, 0);
 

@@ -6,8 +6,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { createDashboard } from '../dashboard.js';
-import { needsSetup } from '../setup.js';
+import { createDashboard } from '../src/server/dashboard.js';
+import { needsSetup } from '../src/server/setup.js';
 
 // A first run: a folder with no .env file
 const workDir = mkdtempSync(join(tmpdir(), 'setup-mode-test-'));

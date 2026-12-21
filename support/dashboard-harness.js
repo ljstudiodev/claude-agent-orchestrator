@@ -2,7 +2,7 @@
 // browser does: first the page (which hands out the session cookie), then the API with that cookie.
 import { request } from 'node:http';
 import { createServer } from 'node:net';
-import { createDashboard } from '../dashboard.js';
+import { createDashboard } from '../src/server/dashboard.js';
 
 async function freePort() {
   return new Promise((resolve) => {

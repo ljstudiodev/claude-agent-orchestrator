@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AgentSession } from '../agent-session.js';
+import { AgentSession } from '../src/agents/agent-session.js';
 import { fakeQuery } from '../support/fake-query.js';
 
 const FOLDER = join(tmpdir(), 'agent-session-test-folder');

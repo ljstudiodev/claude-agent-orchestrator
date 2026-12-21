@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import * as orchestrator from '../orchestrator.js';
+import * as orchestrator from '../src/core/orchestrator.js';
 import { startDashboard } from '../support/dashboard-harness.js';
 
 process.chdir(mkdtempSync(join(tmpdir(), 'static-test-')));

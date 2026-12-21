@@ -8,10 +8,10 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OrchestratorError, resolveClaude } from './orchestrator.js';
+import { OrchestratorError, resolveClaude } from '../core/orchestrator.js';
 
 const ENV_FILE = '.env';
-const TEMPLATE_FILE = join(dirname(fileURLToPath(import.meta.url)), '.env.example');
+const TEMPLATE_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.env.example');
 const CHECK_TIMEOUT_MS = 10000;
 const REPO_TEST_TIMEOUT_MS = 20000;
 

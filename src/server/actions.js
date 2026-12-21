@@ -2,7 +2,7 @@
 // The process itself is actions-runner.js; see the comment there for why it is separate.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isValidName } from './orchestrator.js';
+import { isValidName } from '../core/orchestrator.js';
 
 const RUNNER = fileURLToPath(new URL('./actions-runner.js', import.meta.url));
 const RESULT_MARK = '__RESULT__ ';
@@ -85,7 +85,7 @@ export function runSlowAction(action, name, { force = false, logs = false, timeo
       const details = tidy(log);
 
       if (timedOut) {
-        return finish({ status: 'failed', code: 'timeout', message: `${name}: it took too long and was stopped`, details });
+        return finish({ status: 'failed', code: 'timeout', params: { name }, message: `${name}: it took too long and was stopped`, details });
       }
 
       let parsed;
@@ -95,11 +95,12 @@ export function runSlowAction(action, name, { force = false, logs = false, timeo
         parsed = null;
       }
       if (!parsed) {
-        return finish({ status: 'failed', code: 'internal', message: `${name}: the action ended without an answer`, details });
+        return finish({ status: 'failed', code: 'internal', params: { name }, message: `${name}: the action ended without an answer`, details });
       }
 
       const result = { status: parsed.status === 'ok' ? 'ok' : 'failed', message: redact(parsed.message ?? ''), details };
       if (parsed.code) result.code = parsed.code;
+      if (parsed.params) result.params = parsed.params;
       if (result.status === 'ok' && action === 'pr') {
         const url = extractReviewUrl(log);
         if (url) result.url = url;

@@ -9,7 +9,7 @@
 import { EventEmitter } from 'node:events';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk';
-import * as orchestrator from './orchestrator.js';
+import * as orchestrator from '../core/orchestrator.js';
 
 const MAX_EVENTS = 2000; // oldest events are dropped from memory beyond this
 const MAX_TEXT = 4000; // longest text kept for one tool result or permission detail
@@ -43,9 +43,12 @@ function resultText(content) {
 
 // An expected problem (agent not running, empty message...) with a message fit for the user
 export class SessionError extends Error {
-  constructor(message) {
+  // code + params let the page say it in the person's language; message is the English fallback
+  constructor(message, code = null, params = null) {
     super(message);
     this.name = 'SessionError';
+    this.code = code;
+    this.params = params;
   }
 }
 
@@ -75,6 +78,7 @@ export class AgentSession extends EventEmitter {
    * @param {Function} [options.autoAllow]   (toolName, input) => true to run a tool without asking; the default allows reading inside the folder
    * @param {boolean} [options.allowAlways]  lets a person allow a tool for the rest of this conversation
    * @param {Function} [options.describeTool] (toolName, input) => { tool, summary } to word a permission card
+   * @param {object} [options.restore]  { events, sessionId, alwaysAllowed } of a conversation saved before; the session starts idle with that history
    */
   constructor(options) {
     super();
@@ -86,12 +90,29 @@ export class AgentSession extends EventEmitter {
     this.state = 'idle'; // idle | working | needs_permission | waiting | stopped | error
     this.events = [];
     this.sessionId = null;
+    if (options.restore) this.#restore(options.restore);
+  }
+
+  // Takes up a conversation saved earlier. A request that was waiting for an answer cannot be
+  // answered anymore, so it shows as denied.
+  #restore({ events = [], sessionId = null, alwaysAllowed = [] }) {
+    this.events = events.map((event) => (event.status === 'pending' ? { ...event, status: 'denied' } : event));
+    this.sessionId = sessionId;
+    this.#nextEventId = Math.max(0, ...this.events.map((event) => event.id ?? 0)) + 1;
+    const permissionNumbers = this.events.map((event) => Number(/^p(\d+)$/.exec(event.permissionId ?? '')?.[1] ?? 0));
+    this.#nextPermissionId = Math.max(0, ...permissionNumbers) + 1;
+    for (const tool of alwaysAllowed) this.#alwaysAllowed.add(tool);
   }
 
   // ---------- reading ----------
 
   snapshot() {
     return { state: this.state, events: this.events };
+  }
+
+  // The tools the person allowed for the rest of this conversation
+  get alwaysAllowed() {
+    return [...this.#alwaysAllowed];
   }
 
   get isActive() {
@@ -118,7 +139,7 @@ export class AgentSession extends EventEmitter {
 
   // prompt is what is sent to Claude; display is what the person sees as their first message
   start({ prompt, display = prompt }) {
-    if (this.state !== 'idle') throw new SessionError(`${this.name}: the agent was already started`);
+    if (this.state !== 'idle') throw new SessionError(`${this.name}: the agent was already started`, 'alreadyStarted', { name: this.name });
     this.#setState('working');
     this.#record({ type: 'user', text: display });
     this.#push(prompt);
@@ -127,11 +148,28 @@ export class AgentSession extends EventEmitter {
 
   send(text) {
     const message = String(text ?? '').trim();
-    if (!message) throw new SessionError('The message is empty.');
-    if (!this.isActive) throw new SessionError(`${this.name}: the agent is not running`);
+    if (!message) throw new SessionError('The message is empty.', 'emptyMessage');
+    if (!this.isActive) throw new SessionError(`${this.name}: the agent is not running`, 'notRunning', { name: this.name });
     this.#record({ type: 'user', text: message });
     if (this.#pending.size === 0) this.#setState('working');
     this.#push(message);
+  }
+
+  // Takes the conversation up again after it stopped (or after a restart): same history, and Claude
+  // goes on from where the SDK session was left.
+  resume(text) {
+    const message = String(text ?? '').trim();
+    if (!message) throw new SessionError('The message is empty.', 'emptyMessage');
+    if (this.isActive) throw new SessionError(`${this.name}: the agent is already running`, 'alreadyRunning', { name: this.name });
+    this.#closed = false;
+    this.#abort = new AbortController();
+    this.#queue = [];
+    this.#wake = null;
+    this.#query = null;
+    this.#setState('working');
+    this.#record({ type: 'user', text: message });
+    this.#push(message);
+    this.#run();
   }
 
   #push(text) {
@@ -162,6 +200,7 @@ export class AgentSession extends EventEmitter {
       abortController: this.#abort,
       canUseTool: (toolName, input, info) => this.#decide(toolName, input, info),
     };
+    if (this.sessionId) options.resume = this.sessionId;
     if (settings) {
       options.settings = settings;
       if (settingsDelivery) options.settingsDelivery = settingsDelivery;
@@ -337,7 +376,7 @@ export function createSessionManager({ config, queryFn }) {
     start(name, task) {
       orchestrator.requireAgentFolder(name);
       const existing = sessions.get(name);
-      if (existing?.isActive) throw new SessionError(`${name}: the agent is already running`);
+      if (existing?.isActive) throw new SessionError(`${name}: the agent is already running`, 'alreadyRunning', { name });
 
       // Same log and hooks as the terminal flow, so the log keeps working for both
       const logFile = orchestrator.startLog(name, task);

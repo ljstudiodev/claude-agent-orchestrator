@@ -72,8 +72,26 @@ test('a translation keeps the same placeholders as the other one', () => {
   }
 });
 
+test('the translations cover every code the server answers with outside the setup', () => {
+  const sources = ['core/orchestrator.js', 'agents/agent-session.js', 'server/workspace.js', 'server/http.js', 'server/dashboard.js', 'server/actions.js']
+    .map((file) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'))
+    .join('\n');
+  const codes = new Set([
+    ...[...sources.matchAll(/code: '(\w+)'/g)].map((match) => match[1]),
+    ...[...sources.matchAll(/SessionError\([^;]*?, '(\w+)'/g)].map((match) => match[1]),
+  ]);
+  for (const none of ['failed', 'unknown']) codes.delete(none);
+  assert.ok(codes.size > 25, `found only ${codes.size} codes`);
+
+  const english = read('text.js');
+  for (const code of codes) assert.match(english, new RegExp(`\\n    ${code}: `), `en has no text for "${code}"`);
+  for (const [language, locale] of [['pt', pt], ['es', es]]) {
+    for (const code of codes) assert.ok(code in locale.app.problems, `${language} has no text for "${code}"`);
+  }
+});
+
 test('the translations cover every code the setup can answer with', () => {
-  const server = readFileSync(new URL('../setup.js', import.meta.url), 'utf8');
+  const server = readFileSync(new URL('../src/server/setup.js', import.meta.url), 'utf8');
   const codes = new Set([
     ...[...server.matchAll(/code: '([\w.]+)'/g)].map((match) => match[1]),
     ...[...server.matchAll(/fail\('(\w+)'/g)].map((match) => match[1]),

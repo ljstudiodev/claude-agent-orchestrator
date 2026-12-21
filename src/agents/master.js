@@ -121,7 +121,8 @@ export function masterPrompt(config) {
   ].join('\n');
 }
 
-export function createMaster({ config, ops, queryFn, claudeBin }) {
+// store: where the conversation is kept between runs of the server (none: it only lives in memory)
+export function createMaster({ config, ops, queryFn, claudeBin, store = null }) {
   const tools = masterTools(ops);
   const byFullName = new Map(tools.map((entry) => [`${TOOL_PREFIX}${entry.name}`, entry]));
   let session = null;
@@ -141,8 +142,9 @@ export function createMaster({ config, ops, queryFn, claudeBin }) {
       ),
     });
 
-  function create() {
-    return new AgentSession({
+  function create(restore) {
+    const created = new AgentSession({
+      restore,
       name: MASTER_NAME,
       folder: process.cwd(),
       claudeBin,
@@ -160,20 +162,50 @@ export function createMaster({ config, ops, queryFn, claudeBin }) {
         mcpServers: { [SERVER_NAME]: server() },
       },
     });
+
+    const save = () => {
+      if (session !== created) return; // it was replaced by a new conversation
+      store?.save({ events: created.events, sessionId: created.sessionId, alwaysAllowed: created.alwaysAllowed });
+    };
+    created.on('event', save);
+    created.on('state', save);
+    return created;
   }
+
+  const saved = store?.load();
+  if (saved) session = create(saved);
 
   return {
     get: () => session,
 
-    start(prompt) {
-      if (session?.isActive) return session;
-      session = create();
-      session.start({ prompt });
+    // The person's next message: it begins the conversation, goes on with it, or takes it up again
+    // after it stopped or the server restarted
+    send(text) {
+      if (!session) {
+        session = create();
+        session.start({ prompt: text });
+      } else if (session.isActive) {
+        session.send(text);
+      } else if (session.state === 'idle' && !session.sessionId) {
+        session.start({ prompt: text });
+      } else {
+        session.resume(text);
+      }
       return session;
     },
 
+    // A new conversation: the old one is stopped and forgotten
+    reset() {
+      const old = session;
+      session = null;
+      old?.stop();
+      store?.clear();
+    },
+
+    // Ends the session (the conversation stays saved)
     stop() {
       session?.stop();
+      store?.flush();
     },
   };
 }

@@ -8,7 +8,7 @@
 // server keeps it as "details"), and the last line is the result, in JSON.
 //
 // It reads the configuration from the environment, which the dashboard already has loaded.
-import * as orchestrator from './orchestrator.js';
+import * as orchestrator from '../core/orchestrator.js';
 
 const RESULT_MARK = '__RESULT__ ';
 const [action, name, ...flags] = process.argv.slice(2);
@@ -22,9 +22,9 @@ async function run() {
 
   switch (action) {
     case 'create': {
-      const { status, message } = orchestrator.createAgent(config, name);
+      const { status, message, code, params } = orchestrator.createAgent(config, name);
       if (status === 'created') return { status: 'ok', message };
-      return { status: 'failed', code: status === 'skipped' ? 'exists' : 'failed', message: withoutPointer(message) };
+      return { status: 'failed', code: code ?? 'failed', params, message: withoutPointer(message) };
     }
     case 'pr':
       orchestrator.openPr(config, name);
@@ -49,7 +49,7 @@ try {
 } catch (error) {
   result =
     error instanceof orchestrator.OrchestratorError
-      ? { status: 'failed', code: error.code ?? 'failed', message: withoutPointer(error.message) }
+      ? { status: 'failed', code: error.code ?? 'failed', params: error.params ?? undefined, message: withoutPointer(error.message) }
       : { status: 'failed', code: 'internal', message: `Unexpected error: ${error.message}` };
 }
 

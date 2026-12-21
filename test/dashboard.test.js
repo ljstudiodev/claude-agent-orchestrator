@@ -5,8 +5,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { createDashboard } from '../dashboard.js';
-import * as orchestrator from '../orchestrator.js';
+import { createDashboard } from '../src/server/dashboard.js';
+import * as orchestrator from '../src/core/orchestrator.js';
 import { fakeQuery } from '../support/fake-query.js';
 
 // The orchestrator works on ./agents and ./logs, so the test runs inside a throwaway folder

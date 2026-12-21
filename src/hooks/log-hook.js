@@ -1,4 +1,4 @@
-// Called by the Claude Code hooks: node log-hook.js <log-file-path>
+// Called by the Claude Code hooks: node src/hooks/log-hook.js <log-file-path>
 // Claude sends the event JSON through standard input (stdin).
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';

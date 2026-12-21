@@ -2,12 +2,13 @@
 // Usage: npm run dashboard   (or: npm run dev, which restarts when the server code changes)
 //
 // This file only starts things: it loads the configuration, listens and prints the banner.
-// The HTTP side lives in dashboard.js and the agent conversations in agent-session.js.
+// The HTTP side lives in src/server/ and the agent conversations in src/agents/.
 import { readFileSync } from 'node:fs';
-import { createDashboard } from './dashboard.js';
-import * as orchestrator from './orchestrator.js';
-import { needsSetup } from './setup.js';
-import { bold, cyan, dim, green, link, printError, row } from './terminal.js';
+import { join } from 'node:path';
+import { createDashboard } from './src/server/dashboard.js';
+import * as orchestrator from './src/core/orchestrator.js';
+import { needsSetup } from './src/server/setup.js';
+import { bold, cyan, dim, green, link, printError, row } from './src/cli/terminal.js';
 
 // Without a .env file this is a first run: the dashboard starts anyway and asks for the settings
 const firstRun = needsSetup();
@@ -26,7 +27,7 @@ if (!firstRun) {
 const HOST = '127.0.0.1'; // only this computer can reach the dashboard
 const PORT = Number(process.env.DASHBOARD_PORT) || 3210;
 
-const dashboard = createDashboard({ config, port: PORT });
+const dashboard = createDashboard({ config, port: PORT, stateFolder: join(process.cwd(), 'state') });
 const { server } = dashboard;
 
 server.on('error', (error) => {

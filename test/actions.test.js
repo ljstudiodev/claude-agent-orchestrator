@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { extractReviewUrl, redact, runSlowAction } from '../actions.js';
-import * as orchestrator from '../orchestrator.js';
+import { extractReviewUrl, redact, runSlowAction } from '../src/server/actions.js';
+import * as orchestrator from '../src/core/orchestrator.js';
 
 const workDir = mkdtempSync(join(tmpdir(), 'actions-test-'));
 process.chdir(workDir);
@@ -91,7 +91,7 @@ test('a failed clone leaves no half-made folder and explains why', async () => {
   try {
     const result = await runSlowAction('create', 'broken');
     assert.equal(result.status, 'failed');
-    assert.equal(result.code, 'failed');
+    assert.equal(result.code, 'gitFailed');
     assert.doesNotMatch(result.message, /see the message above/, 'the pointer to a terminal is gone');
     assert.match(result.details, /no-such-branch/, 'git\'s own explanation is kept');
     assert.equal(existsSync(join(workDir, 'agents', 'broken')), false);
