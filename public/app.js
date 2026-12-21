@@ -23,7 +23,7 @@ const TEXT = {
   },
   empty: {
     title: 'No agents yet',
-    hint: 'An agent works on one task in its own copy of the repository. Create the first one:',
+    hint: 'Each agent works on one task, in its own copy of the repository.',
     create: 'New agent',
   },
   actions: {
@@ -99,6 +99,7 @@ const TEXT = {
 const tabsEl = document.getElementById('tabs');
 const panelEl = document.getElementById('panel');
 const summaryEl = document.getElementById('summary');
+const tabbarEl = document.getElementById('tabbar');
 
 let agents = [];
 let reviewName = 'PR';
@@ -294,7 +295,7 @@ function renderEmpty() {
   const create = el('button', 'btn primary', TEXT.empty.create);
   create.type = 'button';
   create.addEventListener('click', () => agentActions.newAgentDialog());
-  box.append(el('h2', '', TEXT.empty.title), el('p', '', TEXT.empty.hint), create);
+  box.append(el('div', 'empty-mark'), el('h2', '', TEXT.empty.title), el('p', '', TEXT.empty.hint), create);
   panelEl.replaceChildren(box);
 }
 
@@ -734,6 +735,7 @@ async function refresh() {
     return;
   }
 
+  tabbarEl.hidden = !agents.length;
   if (!agents.length) {
     renderSummary();
     renderTabs();
@@ -767,7 +769,7 @@ async function start() {
   }
 
   if (setup.needed) {
-    document.getElementById('tabbar').hidden = true;
+    tabbarEl.hidden = true;
     summaryEl.textContent = TEXT.summary.setup;
     return renderSetup({ root: panelEl, el, getJson, postJson, defaults: setup.defaults });
   }
