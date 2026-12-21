@@ -1,6 +1,7 @@
 import { el } from '/dom.js';
 import { agentUrl, postJson } from '/api.js';
 import { showDialog } from '/dialog.js';
+import { renderMarkdown } from '/markdown.js';
 import { problemText } from '/problems.js';
 import { findEntry, state } from '/state.js';
 import { scrollToBottom } from '/scroll.js';
@@ -19,7 +20,10 @@ function showNote(chat, text, kind) {
 
 function bubble(role, text) {
   const message = el('div', `msg ${role}`);
-  message.append(el('div', 'bubble', text));
+  const body = el('div', 'bubble');
+  if (role === 'assistant') body.append(renderMarkdown(text));
+  else body.textContent = text;
+  message.append(body);
   return message;
 }
 

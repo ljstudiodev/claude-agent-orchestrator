@@ -12,7 +12,7 @@ export const es = {
     master: {
       tab: 'Principal',
       title: 'Tus agentes, en una sola conversación',
-      hint: 'Pide lo que necesitas con tus palabras. El agente principal crea los agentes, les da la tarea y sigue su trabajo. Tú apruebas cada cambio.',
+      hint: 'Pide lo que necesitas con tus palabras. El agente principal crea los agentes, les da la tarea y sigue su trabajo. Tú apruebas lo que se publique o se borre.',
       label: 'Mensaje para el agente principal',
       placeholder: 'Por ejemplo: crea un agente para corregir el error del login. Enter envía, Shift+Enter añade una línea.',
       reset: 'Nueva conversación',

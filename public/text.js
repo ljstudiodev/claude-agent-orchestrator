@@ -13,7 +13,7 @@ export const TEXT = localize('app', {
   master: {
     tab: 'Main',
     title: 'Your agents, in one conversation',
-    hint: 'Ask for what you need in plain words. The main agent creates the agents, briefs them and follows their work. You approve every change.',
+    hint: 'Ask for what you need in plain words. The main agent creates the agents, briefs them and follows their work. You approve what gets published or deleted.',
     label: 'Message to the main agent',
     placeholder: 'For example: create an agent to fix the login bug. Enter sends, Shift+Enter adds a line.',
     reset: 'New conversation',
