@@ -1,20 +1,25 @@
-/* Warm grays and a terracotta accent. Dark is the default; the light set follows the system. */
+/* Navy (#0C2958, hue 218) with slate grays tinted toward the same hue, so everything sits on one
+   branch of the color wheel. Dark is the default; the light set follows the system. A navy this dark
+   cannot be text on a dark page, so --brand is the fill (buttons) and --accent is its lighter
+   sibling for text, borders and focus. */
 :root {
   color-scheme: dark;
-  --bg: #262624;
-  --surface: #30302e;
-  --surface-2: #3a3935;
-  --border: #4a4943;
-  --text: #faf9f5;
-  --muted: #a3a198;
-  --accent: #d97757;
-  --on-accent: #1f1e1d;
-  --working: #8fbf7f;
-  --waiting: #e3a94f;
-  --idle: #78766d;
-  --danger: #e8746d;
+  --bg: #15181e;
+  --surface: #1d2129;
+  --surface-2: #262b35;
+  --border: #343b47;
+  --text: #edf0f5;
+  --muted: #98a1b0;
+  --brand: #0c2958;
+  --brand-edge: #4569ad;
+  --accent: #7fa3ea;
+  --on-brand: #ffffff;
+  --working: #6fcf97;
+  --waiting: #e3b04f;
+  --idle: #6b7483;
+  --danger: #f0766f;
   --merged: #b9a0e6;
-  --shadow: rgba(10, 9, 8, .5);
+  --shadow: rgba(4, 6, 10, .55);
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
@@ -23,20 +28,21 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #faf9f5;
-    --surface: #f0eee6;
-    --surface-2: #e8e5da;
-    --border: #dcd8cb;
-    --text: #1f1e1d;
-    --muted: #6f6d66;
-    --accent: #c4623f;
-    --on-accent: #ffffff;
-    --working: #4f8a3d;
-    --waiting: #a86b0a;
-    --idle: #a09d92;
+    --bg: #f5f6f9;
+    --surface: #eaedf3;
+    --surface-2: #dfe4ec;
+    --border: #cdd3de;
+    --text: #131822;
+    --muted: #5b6577;
+    --brand: #0c2958;
+    --brand-edge: #0c2958;
+    --accent: #0c2958;
+    --working: #2f7d4f;
+    --waiting: #9a6400;
+    --idle: #9aa3b2;
     --danger: #c0392f;
-    --merged: #7d5cc0;
-    --shadow: rgba(60, 50, 30, .18);
+    --merged: #6b4bb5;
+    --shadow: rgba(20, 30, 60, .18);
   }
 }
 
@@ -321,7 +327,8 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn[hidden] { display: none; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary { background: var(--brand); border-color: var(--brand-edge); color: var(--on-brand); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { border-color: var(--accent); }
 .btn.danger { color: var(--danger); }
 .btn.danger:hover:not(:disabled) { border-color: var(--danger); }
 
