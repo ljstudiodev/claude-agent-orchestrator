@@ -1,6 +1,9 @@
 export async function getJson(url) {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`${response.status}`);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw Object.assign(new Error(`${response.status}`), { status: response.status, setup: data.setup === true });
+  }
   return response.json();
 }
 

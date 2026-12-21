@@ -12,6 +12,9 @@ import '/scroll.js';
 import { TEXT } from '/text.js';
 
 const REFRESH_MS = 4000;
+const SETUP_ATTEMPTS = 3;
+const SETUP_RETRY_MS = 600;
+const RECONNECT_MS = 3000;
 
 const panelEl = document.getElementById('panel');
 const tabbarEl = document.getElementById('tabbar');
@@ -19,6 +22,7 @@ const footerEl = document.getElementById('footer');
 
 const newAgentButton = document.getElementById('new-agent');
 let configuring = false;
+let refreshTimer = null;
 
 mountLanguageSelect(document.getElementById('language'), () => TEXT.page.language);
 newAgentButton.textContent = TEXT.actions.newAgent;
@@ -77,7 +81,12 @@ async function refresh() {
     state.agents = data.agents;
     state.reviewName = data.reviewName;
     state.branchPrefix = data.branchPrefix ?? state.branchPrefix;
-  } catch {
+  } catch (error) {
+    if (error.setup && !configuring) {
+      clearInterval(refreshTimer);
+      start();
+      return;
+    }
     showOffline();
     return;
   }
@@ -107,15 +116,24 @@ function showSetupFooter() {
 }
 
 async function loadSetup() {
-  try {
-    return await getJson('/api/setup');
-  } catch {
-    return { needed: false };
+  for (let attempt = 0; attempt < SETUP_ATTEMPTS; attempt++) {
+    try {
+      return await getJson('/api/setup');
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, SETUP_RETRY_MS));
+    }
   }
+  return null;
 }
 
 async function start() {
   const setup = await loadSetup();
+  if (!setup) {
+    tabbarEl.hidden = true;
+    showOffline();
+    setTimeout(start, RECONNECT_MS);
+    return;
+  }
   if (setup.needed) {
     configuring = true;
     tabbarEl.hidden = true;
@@ -129,7 +147,7 @@ async function start() {
   }
 
   refresh();
-  setInterval(refresh, REFRESH_MS);
+  refreshTimer = setInterval(refresh, REFRESH_MS);
 }
 
 start();
