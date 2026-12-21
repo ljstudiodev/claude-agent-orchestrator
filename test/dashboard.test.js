@@ -20,7 +20,7 @@ const init = { type: 'system', subtype: 'init', session_id: 's1', model: 'test-m
 const result = { type: 'result', subtype: 'success', is_error: false, num_turns: 1, total_cost_usd: 0.01, duration_ms: 5 };
 
 let permissionAnswer;
-const { queryFn } = fakeQuery(async ({ text, options, emit }) => {
+const { queryFn, calls } = fakeQuery(async ({ text, options, emit }) => {
   emit(init);
   if (text.includes('needs permission')) {
     permissionAnswer = await options.canUseTool('Bash', { command: 'ls' }, { signal: new AbortController().signal });
@@ -192,6 +192,8 @@ test('starts an agent, streams the conversation and takes follow-up messages', a
   const started = await post('/api/agents/demo/start', { task: 'Fix the login bug' });
   assert.equal(started.status, 200);
   assert.equal(started.json.state, 'working');
+  assert.equal(calls.options.pathToClaudeCodeExecutable, config.claudeBin, 'the chat runs the Claude Code the configuration chose');
+  assert.equal(calls.options.settingsDelivery, config.claudeSource === 'bundled' ? 'initialize' : 'argv');
 
   assert.equal((await post('/api/agents/demo/start', { task: 'again' })).status, 409, 'cannot start twice');
 

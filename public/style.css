@@ -480,3 +480,7 @@ body {
   .setup-card { padding: 14px; }
   .fix { flex-wrap: wrap; }
 }
+
+.advanced summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 2px 0; }
+.advanced summary:hover { color: var(--text); }
+.advanced[open] summary { margin-bottom: 12px; }

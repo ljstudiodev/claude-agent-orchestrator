@@ -6,7 +6,8 @@
 // OrchestratorError, already carrying a message ready to show to the user.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { fetchIssue } from './jira.js';
@@ -25,6 +26,34 @@ export class OrchestratorError extends Error {
   }
 }
 
+// ---------- which Claude Code to run ----------
+
+const CLAUDE_FILE = process.platform === 'win32' ? 'claude.exe' : 'claude';
+
+// The Claude Code that comes with the Agent SDK (installed by "npm install", one package per
+// platform). Null when it is not there, for example after "npm install --omit=optional".
+export function bundledClaudePath() {
+  try {
+    const require = createRequire(import.meta.url);
+    const folder = dirname(require.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`));
+    const file = join(folder, CLAUDE_FILE);
+    return existsSync(file) ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+// One rule for everything that starts Claude Code (the chat and "open"), in this order:
+//   1. CLAUDE_BIN, when it is set: a person chose a specific one
+//   2. the one bundled with the project: nothing to install or configure
+//   3. "claude" from the PATH, as a last resort when the bundled one is missing
+export function resolveClaude(env = process.env) {
+  if (env.CLAUDE_BIN) return { path: env.CLAUDE_BIN, source: 'env' };
+  const bundled = bundledClaudePath();
+  if (bundled) return { path: bundled, source: 'bundled' };
+  return { path: 'claude', source: 'path' };
+}
+
 // ---------- configuration ----------
 
 // Reads the environment (process.env) and returns the configuration. The .env file must already be loaded.
@@ -39,15 +68,16 @@ export function loadConfig(env = process.env) {
 
   if (!env.REPO_URL) throw new OrchestratorError('Set REPO_URL in the .env file');
 
+  const claude = resolveClaude(env);
+
   return {
     repo: env.REPO_URL,
     base: env.BRANCH_BASE || 'main',
     provider,
     providerName,
-    // Command used to start Claude Code. Set CLAUDE_BIN to a full path when "claude" is not on the PATH
-    claudeBin: env.CLAUDE_BIN || 'claude',
-    // true when CLAUDE_BIN was set on purpose; otherwise the Agent SDK uses the Claude Code it bundles
-    claudeBinExplicit: Boolean(env.CLAUDE_BIN),
+    // The Claude Code to run, and where that choice came from: "env" (CLAUDE_BIN), "bundled" or "path"
+    claudeBin: claude.path,
+    claudeSource: claude.source,
     // Folder of the work branches: <prefix>/<task>. Defaults to "feature"
     workPrefix: (env.BRANCH_WORK_PREFIX || 'feature').replace(/\/+$/, ''),
   };
@@ -226,9 +256,15 @@ export function ensureClaudeAvailable(config) {
   if (!error) return;
 
   if (error.code === 'ENOENT') {
+    if (config.claudeSource === 'env') {
+      throw new OrchestratorError(
+        `Could not find the Claude Code set in CLAUDE_BIN ("${config.claudeBin}").\n` +
+          'Fix the path in the .env file, or remove CLAUDE_BIN to use the one that comes with the project.',
+      );
+    }
     throw new OrchestratorError(
-      `Could not find the Claude command ("${config.claudeBin}").\n` +
-        'Check that "claude --version" works in your terminal, or set CLAUDE_BIN in the .env file to the full path of the claude executable.',
+      'Could not find Claude Code.\n' +
+        'The copy that comes with the project is missing (run "npm install" again) and "claude" is not on your PATH.',
     );
   }
   if (error.code === 'EINVAL') {

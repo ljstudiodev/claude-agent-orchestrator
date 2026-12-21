@@ -214,6 +214,7 @@ test('passes the folder, hook settings and executable to the SDK', async () => {
     folder: FOLDER,
     settings: '{"hooks":{}}',
     claudeBin: 'C:/tools/claude.exe',
+    settingsDelivery: 'initialize',
     queryFn,
   });
 
@@ -223,5 +224,16 @@ test('passes the folder, hook settings and executable to the SDK', async () => {
   assert.equal(calls.options.cwd, FOLDER);
   assert.equal(calls.options.settings, '{"hooks":{}}');
   assert.equal(calls.options.pathToClaudeCodeExecutable, 'C:/tools/claude.exe');
+  assert.equal(calls.options.settingsDelivery, 'initialize');
+  session.stop();
+});
+
+test('without hook settings no delivery option is sent', async () => {
+  const { queryFn, calls } = fakeQuery(({ emit }) => emit(result));
+  const session = new AgentSession({ name: 'a', folder: FOLDER, settingsDelivery: 'initialize', queryFn });
+
+  session.start({ prompt: 'p' });
+  await waitFor(() => session.state === 'waiting');
+  assert.equal('settingsDelivery' in calls.options, false);
   session.stop();
 });

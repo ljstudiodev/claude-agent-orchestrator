@@ -66,7 +66,8 @@ export class AgentSession extends EventEmitter {
    * @param {string} options.name         agent name
    * @param {string} options.folder       the agent's clone (the SDK runs here)
    * @param {string} [options.settings]   extra Claude Code settings as a JSON string (the log hooks)
-   * @param {string} [options.claudeBin]  path to a Claude Code executable, if not the bundled one
+   * @param {string} [options.claudeBin]  the Claude Code executable to run (see resolveClaude in orchestrator.js)
+   * @param {'argv'|'initialize'} [options.settingsDelivery]  how the settings reach Claude Code; 'initialize' needs 2.1.327+
    * @param {Function} [options.queryFn]  replaces the SDK's query(), for tests
    */
   constructor(options) {
@@ -147,13 +148,16 @@ export class AgentSession extends EventEmitter {
   }
 
   async #run() {
-    const { claudeBin, settings } = this.#options;
+    const { claudeBin, settings, settingsDelivery } = this.#options;
     const options = {
       cwd: this.folder,
       abortController: this.#abort,
       canUseTool: (toolName, input, info) => this.#decide(toolName, input, info),
     };
-    if (settings) options.settings = settings;
+    if (settings) {
+      options.settings = settings;
+      if (settingsDelivery) options.settingsDelivery = settingsDelivery;
+    }
     if (claudeBin) options.pathToClaudeCodeExecutable = claudeBin;
 
     try {
@@ -315,7 +319,10 @@ export function createSessionManager({ config, queryFn }) {
         name,
         folder: orchestrator.agentFolder(name),
         settings: orchestrator.logSettings(logFile),
-        claudeBin: config.claudeBinExplicit ? config.claudeBin : undefined,
+        claudeBin: config.claudeBin,
+        // The bundled Claude Code is new enough to get the settings privately; one chosen with
+        // CLAUDE_BIN may be older, so it keeps the command line. Always explicit: it silences the SDK's warning.
+        settingsDelivery: config.claudeSource === 'bundled' ? 'initialize' : 'argv',
         queryFn,
       });
       sessions.set(name, session);

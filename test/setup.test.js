@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { OrchestratorError } from '../orchestrator.js';
+import { OrchestratorError, bundledClaudePath, ensureClaudeAvailable, loadConfig, resolveClaude } from '../orchestrator.js';
 import {
   buildEnvFile,
   runChecks,
@@ -210,15 +210,17 @@ function machine(programs) {
 }
 const ok = (stdout = '') => ({ ok: true, code: 0, notFound: false, stdout, stderr: '' });
 const failed = (code = 1) => ({ ok: false, code, notFound: false, stdout: '', stderr: '' });
+// What runChecks looks at when nobody chose anything: the bundled Claude Code (or the PATH one)
+const DEFAULT_CLAUDE = resolveClaude({}).path;
 const byId = (checks) => Object.fromEntries(checks.map((check) => [check.id, check]));
 
 test('reports everything as fine when git, Claude and gh are ready', async () => {
-  const { run } = machine({ git: ok('git version 2.52.0'), claude: ok(loggedIn), gh: ok() });
+  const { run } = machine({ git: ok('git version 2.52.0'), [DEFAULT_CLAUDE]: ok(loggedIn), gh: ok() });
   const checks = byId(await runChecks({ provider: 'github', env: {}, run }));
 
   assert.equal(checks.git.status, 'ok');
   assert.equal(checks.claude.status, 'ok');
-  assert.equal(checks.claude.detail, 'Signed in (claude.ai).');
+  assert.match(checks.claude.detail, /^Signed in \(claude\.ai\)\. Using /);
   assert.equal(checks.gh.status, 'ok');
   assert.equal(JSON.stringify(checks).includes(EMAIL), false, 'the e-mail is never passed on');
   assert.equal(JSON.stringify(checks).includes('Acme'), false);
@@ -233,12 +235,37 @@ test('says how to sign in to Claude when not signed in, with the path that exist
   assert.equal(checks.claude.fix, `"${bin}" auth login`, 'quoted, because the path has a space');
 });
 
-test('falls back to the next Claude executable when the first one does not exist', async () => {
-  const { run, calls } = machine({ git: ok('git version 2'), claude: ok(loggedIn), gh: ok() });
+test('checks the Claude Code that will really be used: the bundled one unless CLAUDE_BIN says otherwise', async () => {
+  const chosen = 'C:\\tools\\claude.exe';
+  const everything = { git: ok('git version 2'), gh: ok(), claude: ok(loggedIn), [chosen]: ok(loggedIn), [DEFAULT_CLAUDE]: ok(loggedIn) };
+
+  const without = machine(everything);
+  const bundled = byId(await runChecks({ env: {}, run: without.run })).claude;
+  assert.equal(bundled.source, resolveClaude({}).source);
+  assert.deepEqual(without.calls.filter((c) => c[0] !== 'gh' && c[1] === 'auth').map((c) => c[0]), [DEFAULT_CLAUDE], 'nothing else is tried');
+  assert.match(bundled.detail, bundledClaudePath() ? /Using the Claude Code that comes with the project/ : /Using the "claude" found on your PATH/);
+
+  const withEnv = machine(everything);
+  const set = byId(await runChecks({ env: { CLAUDE_BIN: chosen }, run: withEnv.run })).claude;
+  assert.equal(set.source, 'env');
+  assert.match(set.detail, /the one set in CLAUDE_BIN/);
+  assert.deepEqual(withEnv.calls.filter((c) => c[0] !== 'gh' && c[1] === 'auth').map((c) => c[0]), [chosen]);
+});
+
+test('a CLAUDE_BIN that does not exist is reported, never silently replaced by another Claude', async () => {
+  const { run, calls } = machine({ git: ok('git version 2'), claude: ok(loggedIn), [DEFAULT_CLAUDE]: ok(loggedIn), gh: ok() });
   const checks = byId(await runChecks({ env: { CLAUDE_BIN: 'C:\\missing\\claude.exe' }, run }));
 
-  assert.equal(checks.claude.status, 'ok');
-  assert.deepEqual(calls.filter((c) => c[0] !== 'gh' && c[1] === 'auth' && c[2] === 'status').map((c) => c[0]), ['C:\\missing\\claude.exe', 'claude']);
+  assert.equal(checks.claude.status, 'fail');
+  assert.match(checks.claude.detail, /CLAUDE_BIN.*remove CLAUDE_BIN/);
+  assert.equal(calls.some((c) => c[0] === DEFAULT_CLAUDE || c[0] === 'claude'), false);
+});
+
+test('shows which version of Claude Code is in use', async () => {
+  const answer = (args) => (args[0] === '--version' ? ok('2.1.353 (Claude Code)\n') : ok(loggedIn));
+  const { run } = machine({ git: ok('git version 2'), [DEFAULT_CLAUDE]: answer, gh: ok() });
+  const checks = byId(await runChecks({ env: {}, run }));
+  assert.match(checks.claude.detail, /\(2\.1\.353\)\.$/);
 });
 
 test('an API key in the environment counts as signed in without running anything', async () => {
@@ -251,7 +278,7 @@ test('an API key in the environment counts as signed in without running anything
 });
 
 test('does not claim a login it could not read', async () => {
-  const { run } = machine({ git: ok('git version 2'), claude: ok('not json at all'), gh: ok() });
+  const { run } = machine({ git: ok('git version 2'), [DEFAULT_CLAUDE]: ok('not json at all'), gh: ok() });
   const checks = byId(await runChecks({ env: {}, run }));
   assert.equal(checks.claude.status, 'warn');
 });
@@ -359,29 +386,15 @@ test('starts the chosen executable to prove it works', async () => {
   assert.match(wrong.message, /did not answer like Claude Code/);
 });
 
-test('a location typed in the form is tried first, and is not suggested again', async () => {
+test('a location typed in the form is the one checked', async () => {
   const folder = claudeFolder();
   const file = resolve(join(folder, CLAUDE_FILE));
-  const { run, calls } = machine({ git: ok('git version 2'), [file]: ok(loggedIn), claude: ok(loggedIn), gh: ok() });
+  const { run, calls } = machine({ git: ok('git version 2'), [file]: ok(loggedIn), claude: ok(loggedIn), [DEFAULT_CLAUDE]: ok(loggedIn), gh: ok() });
 
-  const checks = byId(await runChecks({ claudeBin: folder, env: {}, run }));
+  const checks = byId(await runChecks({ claudeBin: folder, env: { CLAUDE_BIN: 'C:\\other\\claude.exe' }, run }));
   assert.equal(checks.claude.status, 'ok');
-  assert.equal(checks.claude.suggestPath, undefined);
-  assert.equal(calls.find((c) => c[1] === 'auth' && c[0] !== 'gh')[0], file);
-});
-
-test('suggests saving a Claude Code that works but is not on the PATH', async () => {
-  const bin = 'C:\\tools\\claude.exe';
-  const { run } = machine({ git: ok('git version 2'), [bin]: ok(loggedIn), gh: ok() });
-  const checks = byId(await runChecks({ env: { CLAUDE_BIN: bin }, run }));
-  assert.equal(checks.claude.suggestPath, bin);
-});
-
-test('does not suggest anything when claude works by name', async () => {
-  const { run } = machine({ git: ok('git version 2'), claude: ok(loggedIn), gh: ok() });
-  const checks = byId(await runChecks({ env: {}, run }));
-  assert.equal(checks.claude.status, 'ok');
-  assert.equal(checks.claude.suggestPath, undefined);
+  assert.equal(checks.claude.source, 'chosen');
+  assert.deepEqual(calls.filter((c) => c[0] !== 'gh' && c[1] === 'auth').map((c) => c[0]), [file], 'it wins over CLAUDE_BIN and the bundled one');
 });
 
 test('a wrong location is reported as a failed check instead of an error, and nothing is run for it', async () => {
@@ -419,4 +432,42 @@ test('running something that is not a program is an answer, never an exception',
   const fine = await runProgram(process.execPath, ['--version']);
   assert.equal(fine.ok, true);
   assert.match(fine.stdout, /^v\d+/);
+});
+
+// ---------- which Claude Code runs (orchestrator.js) ----------
+
+test('CLAUDE_BIN wins, then the bundled Claude Code, then the PATH', () => {
+  assert.deepEqual(resolveClaude({ CLAUDE_BIN: 'C:\\x\\claude.exe' }), { path: 'C:\\x\\claude.exe', source: 'env' });
+
+  const bundled = bundledClaudePath();
+  if (bundled) {
+    assert.deepEqual(resolveClaude({}), { path: bundled, source: 'bundled' });
+    assert.deepEqual(resolveClaude({ CLAUDE_BIN: '' }), { path: bundled, source: 'bundled' }, 'an empty CLAUDE_BIN means "not set"');
+    assert.ok(existsSync(bundled), 'the bundled file exists');
+  } else {
+    assert.deepEqual(resolveClaude({}), { path: 'claude', source: 'path' });
+  }
+});
+
+test('the configuration carries the chosen Claude Code for the chat and for "open"', () => {
+  const config = loadConfig({ REPO_URL: 'x' });
+  assert.equal(config.claudeBin, resolveClaude({}).path);
+  assert.equal(config.claudeSource, resolveClaude({}).source);
+  assert.equal('claudeBinExplicit' in config, false);
+
+  const custom = loadConfig({ REPO_URL: 'x', CLAUDE_BIN: 'C:\\x\\claude.exe' });
+  assert.deepEqual([custom.claudeBin, custom.claudeSource], ['C:\\x\\claude.exe', 'env']);
+});
+
+test('"open" explains a missing Claude Code according to where the choice came from', () => {
+  assert.throws(
+    () => ensureClaudeAvailable({ claudeBin: join(workDir, 'no-such-claude'), claudeSource: 'env' }),
+    (error) => error instanceof OrchestratorError && /set in CLAUDE_BIN/.test(error.message) && /remove CLAUDE_BIN/.test(error.message),
+  );
+  assert.throws(
+    () => ensureClaudeAvailable({ claudeBin: join(workDir, 'no-such-claude'), claudeSource: 'path' }),
+    (error) => error instanceof OrchestratorError && /npm install/.test(error.message) && /PATH/.test(error.message),
+  );
+  // a program that does start is fine, whatever its origin
+  assert.doesNotThrow(() => ensureClaudeAvailable({ claudeBin: process.execPath, claudeSource: 'env' }));
 });

@@ -6,11 +6,9 @@
 // GitHub and GitLab logins are already done, and say how to do them when they are not.
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OrchestratorError } from './orchestrator.js';
+import { OrchestratorError, resolveClaude } from './orchestrator.js';
 
 const ENV_FILE = '.env';
 const TEMPLATE_FILE = join(dirname(fileURLToPath(import.meta.url)), '.env.example');
@@ -204,62 +202,52 @@ export async function testRepo({ repo, base }, run = runProgram) {
 
 const quote = (path) => (/\s/.test(path) ? `"${path}"` : path);
 
-// Where a Claude Code executable can be found: the one set in CLAUDE_BIN, the one on the PATH,
-// and the one that comes with the Agent SDK
-// "kind" says where it came from. Only "chosen" and "local" are worth saving in the .env file:
-// "path" already works by name, and the bundled one is what the Agent SDK uses by default.
-function claudeCandidates(env, chosen) {
-  const list = [];
-  if (chosen) list.push({ path: chosen, kind: 'chosen' });
-  if (env.CLAUDE_BIN) list.push({ path: env.CLAUDE_BIN, kind: 'env' });
-  list.push({ path: 'claude', kind: 'path' });
-  // Where the installer of Claude Code puts it, often missing from the PATH
-  const local = join(homedir(), '.local', 'bin', CLAUDE_FILE);
-  if (existsSync(local)) list.push({ path: local, kind: 'local' });
-  try {
-    const require = createRequire(import.meta.url);
-    const folder = dirname(require.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`));
-    list.push({ path: join(folder, CLAUDE_FILE), kind: 'bundled' });
-  } catch {
-    // the SDK's own executable is not installed for this platform
-  }
-  return list;
-}
+// Which Claude Code is in use, in the words shown on the screen
+const CLAUDE_SOURCE = {
+  chosen: 'the one you chose',
+  env: 'the one set in CLAUDE_BIN',
+  bundled: 'the Claude Code that comes with the project',
+  path: 'the "claude" found on your PATH',
+};
 
+// Reports on the Claude Code that will really be used: the location typed in the form, or else
+// what resolveClaude() picks (CLAUDE_BIN, the bundled one, the PATH)
 async function checkClaude(env, run, chosen) {
-  const base = { id: 'claude', label: 'Claude sign-in', required: true };
+  const { path: bin, source } = chosen ? { path: chosen, source: 'chosen' } : resolveClaude(env);
+  const base = { id: 'claude', label: 'Claude Code', required: true, source };
+  const using = `Using ${CLAUDE_SOURCE[source]}`;
 
   // An API key counts as a way in; its value is never read out or shown
-  if (env.ANTHROPIC_API_KEY) return { ...base, status: 'ok', detail: 'Using the ANTHROPIC_API_KEY set in your environment.' };
+  if (env.ANTHROPIC_API_KEY) return { ...base, status: 'ok', detail: `Using the ANTHROPIC_API_KEY set in your environment. ${using}.` };
 
-  for (const { path: bin, kind } of claudeCandidates(env, chosen)) {
-    const result = await run(bin, ['auth', 'status']);
-    if (result.notFound) continue;
+  const [auth, versionRun] = await Promise.all([run(bin, ['auth', 'status']), run(bin, ['--version'])]);
 
-    // Found, but not by name: the .env file can remember where, so "open" works from a terminal too
-    const found = kind === 'local' || (kind === 'env' && !chosen) ? { suggestPath: bin } : {};
-
-    let loggedIn;
-    let method;
-    try {
-      const status = JSON.parse(result.stdout);
-      loggedIn = status.loggedIn === true;
-      method = typeof status.authMethod === 'string' && /^[\w. -]{1,30}$/.test(status.authMethod) ? status.authMethod : null;
-    } catch {
-      // not JSON: the version of Claude Code does not support this command
-    }
-
-    const login = `${quote(bin)} auth login`;
-    if (loggedIn) return { ...base, ...found, status: 'ok', detail: `Signed in${method ? ` (${method})` : ''}.` };
-    if (loggedIn === false) return { ...base, ...found, status: 'fail', detail: 'Not signed in yet.', fix: login };
-    return { ...base, ...found, status: 'warn', detail: 'Could not tell whether you are signed in.', fix: login };
+  if (auth.notFound) {
+    const detail = {
+      chosen: 'That file could not be started.',
+      env: 'The Claude Code set in CLAUDE_BIN could not be started. Fix the path in the .env file, or remove CLAUDE_BIN to use the one that comes with the project.',
+      bundled: 'The Claude Code that comes with the project could not be started. Run "npm install" again.',
+      path: 'Claude Code was not found. Run "npm install" in this folder.',
+    }[source];
+    return { ...base, status: 'fail', detail };
   }
 
-  return {
-    ...base,
-    status: 'fail',
-    detail: 'Claude Code was not found. Run "npm install" in this folder, or set CLAUDE_BIN in the .env file.',
-  };
+  let loggedIn;
+  let method;
+  try {
+    const status = JSON.parse(auth.stdout);
+    loggedIn = status.loggedIn === true;
+    method = typeof status.authMethod === 'string' && /^[\w. -]{1,30}$/.test(status.authMethod) ? status.authMethod : null;
+  } catch {
+    // not JSON: this version of Claude Code does not support the command
+  }
+  const version = versionRun.ok ? versionRun.stdout.trim().match(/^\d+(\.\d+)+/)?.[0] : null;
+  const which = `${using}${version ? ` (${version})` : ''}.`;
+  const login = `${quote(bin)} auth login`;
+
+  if (loggedIn) return { ...base, status: 'ok', detail: `Signed in${method ? ` (${method})` : ''}. ${which}` };
+  if (loggedIn === false) return { ...base, status: 'fail', detail: `Not signed in yet. ${which}`, fix: login };
+  return { ...base, status: 'warn', detail: `Could not tell whether you are signed in. ${which}`, fix: login };
 }
 
 async function checkGit(run) {
@@ -295,7 +283,7 @@ export async function runChecks({ provider = DEFAULTS.provider, gitlabHost, clau
     claude = checkClaude(env, run, validateClaudeBin(claudeBin));
   } catch (error) {
     if (!(error instanceof OrchestratorError)) throw error;
-    claude = Promise.resolve({ id: 'claude', label: 'Claude sign-in', required: true, status: 'fail', detail: error.message });
+    claude = Promise.resolve({ id: 'claude', label: 'Claude Code', required: true, status: 'fail', detail: error.message });
   }
   return Promise.all([checkGit(run), claude, checkProvider(provider, host, run)]);
 }
