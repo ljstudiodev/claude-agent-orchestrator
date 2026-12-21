@@ -48,7 +48,9 @@ const TEXT = localize('setup', {
 
 export async function renderSetup({ root, el, getJson, postJson, defaults }) {
   const page = el('div', 'setup');
-  page.append(el('h2', '', TEXT.title), el('p', 'setup-intro', TEXT.intro));
+  const head = el('div', 'setup-head');
+  head.append(el('h2', '', TEXT.title), el('p', 'setup-intro', TEXT.intro));
+  page.append(head);
 
   // ---------- step 1: checks ----------
 

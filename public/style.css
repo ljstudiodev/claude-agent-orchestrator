@@ -176,8 +176,7 @@ body {
 
 button { font: inherit; }
 
-/* Do not leave one word alone on the last line, and balance short headings */
-p, .hint, .dialog-note, .check-detail { text-wrap: pretty; }
+/* Text breaks only where the next word does not fit. Only short headings are balanced. */
 h1, h2, h3 { text-wrap: balance; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -755,7 +754,9 @@ h1, h2, h3 { text-wrap: balance; }
   letter-spacing: -.015em;
 }
 .setup h3 { margin: 0; font-size: var(--t-lg); font-weight: var(--w-strong); }
-.setup-intro { margin: 0; color: var(--muted); max-width: 60ch; }
+/* The title and its sentence are one group: close together, with the page's section space only after it */
+.setup-head { display: flex; flex-direction: column; gap: var(--s2); }
+.setup-intro { margin: 0; color: var(--muted); }
 
 .setup-card {
   display: flex;
