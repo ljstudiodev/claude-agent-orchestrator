@@ -768,7 +768,8 @@ h1, h2, h3 { text-wrap: balance; }
   box-shadow: var(--elev-2), var(--elev-1);
 }
 /* The title sits at the top of the card in both cards, whether or not there is a button beside it */
-.setup-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+/* If the title and the button do not fit side by side, the button drops below instead of squeezing the title into two lines */
+.setup-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
 
 .checks { display: flex; flex-direction: column; gap: var(--s4); }
 .check { display: flex; gap: var(--s3); align-items: flex-start; }
