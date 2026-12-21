@@ -70,11 +70,11 @@ test('refuses tokens in the address and anything that could break the .env file'
 });
 
 test('validates branch names and strips a trailing slash from the prefix', () => {
-  assert.equal(validateBranch('main', 'The base branch'), 'main');
-  assert.equal(validateBranch('release/2.1', 'The base branch'), 'release/2.1');
-  assert.equal(validateBranch('feature/', 'The prefix'), 'feature');
+  assert.equal(validateBranch('main', 'base'), 'main');
+  assert.equal(validateBranch('release/2.1', 'base'), 'release/2.1');
+  assert.equal(validateBranch('feature/', 'prefix'), 'feature');
   for (const bad of ['', '-main', 'a..b', 'a//b', 'with space', 'a;b', 'a\nb', 'x.lock', 'x.', '$(id)', 'a'.repeat(101)]) {
-    assert.throws(() => validateBranch(bad, 'The base branch'), OrchestratorError, JSON.stringify(bad));
+    assert.throws(() => validateBranch(bad, 'base'), OrchestratorError, JSON.stringify(bad));
   }
 });
 
@@ -161,7 +161,7 @@ test('tells a reachable repository from a missing branch and a missing repositor
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'init');
 
-  assert.deepEqual(await testRepo({ repo, base: 'main' }), { ok: true, message: 'Found the main branch.' });
+  assert.deepEqual(await testRepo({ repo, base: 'main' }), { ok: true, code: 'repoFound', params: { base: 'main' }, message: 'Found the main branch.' });
 
   const noBranch = await testRepo({ repo, base: 'develop' });
   assert.equal(noBranch.ok, false);
@@ -292,7 +292,8 @@ test('reports git and Claude as missing, and the CLI as optional', async () => {
   assert.equal(checks.claude.status, 'fail');
   assert.equal(checks.gh.status, 'warn');
   assert.equal(checks.gh.required, false);
-  assert.match(checks.gh.fix, /cli\.github\.com.*gh auth login/);
+  assert.match(checks.gh.detail, /cli\.github\.com/);
+  assert.equal(checks.gh.fix, 'gh auth login');
 });
 
 test('tells apart a CLI that is installed but not signed in', async () => {
@@ -377,7 +378,7 @@ test('refuses a location that is not an existing claude executable', () => {
 
 test('starts the chosen executable to prove it works', async () => {
   const good = await testClaude('x', async (command, args) => ({ ok: command === 'x' && args[0] === '--version', stdout: '2.1.258 (Claude Code)\n' }));
-  assert.deepEqual(good, { ok: true, message: 'Claude Code 2.1.258 (Claude Code)' });
+  assert.deepEqual(good, { ok: true, code: 'claudeOk', params: { release: '2.1.258 (Claude Code)' }, message: 'Claude Code 2.1.258 (Claude Code)' });
 
   assert.match((await testClaude('x', async () => ({ ok: false, notFound: true }))).message, /could not be started/);
   assert.match((await testClaude('x', async () => ({ ok: false, timedOut: true }))).message, /in time/);
@@ -470,4 +471,21 @@ test('"open" explains a missing Claude Code according to where the choice came f
   );
   // a program that does start is fine, whatever its origin
   assert.doesNotThrow(() => ensureClaudeAvailable({ claudeBin: process.execPath, claudeSource: 'env' }));
+});
+
+test('every refusal carries a code, so the page can say it in the chosen language', () => {
+  const codeOf = (action) => {
+    try {
+      action();
+    } catch (error) {
+      return error.code;
+    }
+    return undefined;
+  };
+  assert.equal(codeOf(() => validateRepo('')), 'repoRequired');
+  assert.equal(codeOf(() => validateRepo('https://you:secret@github.com/you/p.git')), 'repoCredentials');
+  assert.equal(codeOf(() => validateBranch('', 'base')), 'baseRequired');
+  assert.equal(codeOf(() => validateBranch('a..b', 'prefix')), 'prefixInvalid');
+  assert.equal(codeOf(() => validateHost('a b')), 'hostInvalid');
+  assert.equal(codeOf(() => validateSettings({ repo: 'git@github.com:a/b.git', provider: 'bitbucket' })), 'providerInvalid');
 });

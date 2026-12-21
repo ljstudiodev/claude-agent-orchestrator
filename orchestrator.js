@@ -21,11 +21,12 @@ export const LOGS_FOLDER = 'logs';
 // code: a short name for the few cases a caller wants to tell apart without reading the message
 // ("not_merged": the PR/MR is still open, so nothing was deleted).
 export class OrchestratorError extends Error {
-  constructor(message, { usage = false, code = null } = {}) {
+  constructor(message, { usage = false, code = null, params = null } = {}) {
     super(message);
     this.name = 'OrchestratorError';
     this.usage = usage;
     this.code = code;
+    this.params = params;
   }
 }
 

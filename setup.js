@@ -65,35 +65,38 @@ const HOST_NAME = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:\d{1,5})?$/;
 const SCP_LIKE = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/+-]+$/; // git@host:group/project.git
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 
-function fail(message) {
-  throw new OrchestratorError(message);
+// The code and params let the page say the same thing in the language the person chose
+function fail(code, message, params) {
+  throw new OrchestratorError(message, { code, params });
 }
 
-function requireText(value, label) {
-  if (typeof value !== 'string' || !value.trim()) fail(`${label} is required.`);
+const FIELD_LABELS = { repo: 'The repository', base: 'The base branch', prefix: 'The work branch prefix', host: 'The GitLab host' };
+
+function requireText(value, field) {
+  if (typeof value !== 'string' || !value.trim()) fail(`${field}Required`, `${FIELD_LABELS[field]} is required.`);
   return value.trim();
 }
 
 // Accepts the forms git itself uses for a remote. Anything else (for example "ext::" helpers,
 // which run commands) is refused, and so is anything that would turn into an option.
 export function validateRepo(value) {
-  const repo = requireText(value, 'The repository');
-  if (repo.length > 500) fail('The repository address is too long.');
-  if (CONTROL_OR_SPACE.test(repo)) fail('The repository address cannot contain spaces or line breaks.');
-  if (repo.startsWith('-')) fail('That is not a repository address.');
+  const repo = requireText(value, 'repo');
+  if (repo.length > 500) fail('repoTooLong', 'The repository address is too long.');
+  if (CONTROL_OR_SPACE.test(repo)) fail('repoSpaces', 'The repository address cannot contain spaces or line breaks.');
+  if (repo.startsWith('-')) fail('repoOption', 'That is not a repository address.');
 
   if (/^(https?|ssh|file|git):\/\//i.test(repo)) {
     let url;
     try {
       url = new URL(repo);
     } catch {
-      fail('That is not a valid repository address.');
+      fail('repoInvalid', 'That is not a valid repository address.');
     }
     if (url.password) {
-      fail('Do not put a password or token in the address. Sign in with "gh auth login" or "glab auth login" instead.');
+      fail('repoCredentials', 'Do not put a password or token in the address. Sign in with "gh auth login" or "glab auth login" instead.');
     }
-    if (url.protocol !== 'file:' && !url.hostname) fail('The address has no host name.');
-    if (/["'`#]/.test(repo)) fail('The repository address has characters that are not allowed.');
+    if (url.protocol !== 'file:' && !url.hostname) fail('repoNoHost', 'The address has no host name.');
+    if (/["'`#]/.test(repo)) fail('repoChars', 'The repository address has characters that are not allowed.');
     return repo;
   }
 
@@ -102,20 +105,20 @@ export function validateRepo(value) {
   // A local folder (an absolute path)
   if ((repo.startsWith('/') || WINDOWS_DRIVE.test(repo)) && !UNSAFE_IN_ENV.test(repo.replace(/\\/g, ''))) return repo;
 
-  return fail('Use an address like https://github.com/you/project.git or git@github.com:you/project.git.');
+  return fail('repoFormat', 'Use an address like https://github.com/you/project.git or git@github.com:you/project.git.');
 }
 
-export function validateBranch(value, label) {
-  const name = requireText(value, label).replace(/\/+$/, '');
+export function validateBranch(value, field) {
+  const name = requireText(value, field).replace(/\/+$/, '');
   if (!BRANCH_NAME.test(name) || name.includes('..') || name.includes('//') || /\.(lock)?$/.test(name)) {
-    fail(`${label} can only have letters, numbers, ".", "_", "-" and "/".`);
+    fail(`${field}Invalid`, `${FIELD_LABELS[field]} can only have letters, numbers, ".", "_", "-" and "/".`);
   }
   return name;
 }
 
 export function validateHost(value) {
-  const host = requireText(value, 'The GitLab host');
-  if (!HOST_NAME.test(host)) fail('The GitLab host should look like gitlab.yourcompany.com.');
+  const host = requireText(value, 'host');
+  if (!HOST_NAME.test(host)) fail('hostInvalid', 'The GitLab host should look like gitlab.yourcompany.com.');
   return host;
 }
 
@@ -126,26 +129,26 @@ const CLAUDE_FILE = process.platform === 'win32' ? 'claude.exe' : 'claude';
 
 export function validateClaudeBin(value) {
   if (value === undefined || value === null || String(value).trim() === '') return undefined;
-  if (typeof value !== 'string') fail('The Claude Code location is not valid.');
+  if (typeof value !== 'string') fail('claudeBinType', 'The Claude Code location is not valid.');
   let path = value.trim();
-  if (path.length > 500) fail('The Claude Code location is too long.');
-  if (/[\u0000-\u001f\u007f]/.test(path)) fail('The Claude Code location cannot contain line breaks.');
-  if (/["'`#$]/.test(path)) fail('The Claude Code location has characters that are not allowed.');
-  if (!isAbsolute(path)) fail('Use the full path, for example C:\\Users\\you\\.local\\bin.');
+  if (path.length > 500) fail('claudeBinLong', 'The Claude Code location is too long.');
+  if (/[\u0000-\u001f\u007f]/.test(path)) fail('claudeBinBreaks', 'The Claude Code location cannot contain line breaks.');
+  if (/["'`#$]/.test(path)) fail('claudeBinChars', 'The Claude Code location has characters that are not allowed.');
+  if (!isAbsolute(path)) fail('claudeBinRelative', 'Use the full path, for example C:\\Users\\you\\.local\\bin.');
 
   path = resolve(path);
   let stats;
   try {
     stats = statSync(path);
   } catch {
-    fail('That folder or file does not exist.');
+    fail('claudeBinMissing', 'That folder or file does not exist.');
   }
   if (stats.isDirectory()) {
     path = join(path, CLAUDE_FILE);
-    if (!existsSync(path)) fail(`There is no ${CLAUDE_FILE} in that folder.`);
+    if (!existsSync(path)) fail('claudeBinNoFile', `There is no ${CLAUDE_FILE} in that folder.`, { file: CLAUDE_FILE });
   }
   if (!statSync(path).isFile() || !/^claude(\.exe)?$/i.test(basename(path))) {
-    fail(`The file has to be called ${CLAUDE_FILE}.`);
+    fail('claudeBinName', `The file has to be called ${CLAUDE_FILE}.`, { file: CLAUDE_FILE });
   }
   return path;
 }
@@ -153,21 +156,24 @@ export function validateClaudeBin(value) {
 // Runs "<claude> --version": proves the file starts, and says which version it is
 export async function testClaude(path, run = runProgram) {
   const result = await run(path, ['--version']);
-  if (result.ok) return { ok: true, message: `Claude Code ${result.stdout.trim().slice(0, 60)}` };
-  if (result.notFound) return { ok: false, message: 'That file could not be started.' };
-  if (result.timedOut) return { ok: false, message: 'Claude Code did not answer in time.' };
-  return { ok: false, message: 'That file did not answer like Claude Code.' };
+  if (result.ok) {
+    const version = result.stdout.trim().slice(0, 60);
+    return { ok: true, code: 'claudeOk', params: { release: version }, message: `Claude Code ${version}` };
+  }
+  if (result.notFound) return { ok: false, code: 'claudeNotStarted', message: 'That file could not be started.' };
+  if (result.timedOut) return { ok: false, code: 'claudeTimeout', message: 'Claude Code did not answer in time.' };
+  return { ok: false, code: 'claudeWrong', message: 'That file did not answer like Claude Code.' };
 }
 
 // Turns what the form sent into the values that go in the .env file
 export function validateSettings(input = {}) {
   const provider = String(input.provider ?? DEFAULTS.provider).toLowerCase();
-  if (!PROVIDERS[provider]) fail('Choose GitHub or GitLab.');
+  if (!PROVIDERS[provider]) fail('providerInvalid', 'Choose GitHub or GitLab.');
 
   const settings = {
     REPO_URL: validateRepo(input.repo),
-    BRANCH_BASE: validateBranch(input.base ?? DEFAULTS.base, 'The base branch'),
-    BRANCH_WORK_PREFIX: validateBranch(input.prefix ?? DEFAULTS.prefix, 'The work branch prefix'),
+    BRANCH_BASE: validateBranch(input.base ?? DEFAULTS.base, 'base'),
+    BRANCH_WORK_PREFIX: validateBranch(input.prefix ?? DEFAULTS.prefix, 'prefix'),
     GIT_PROVIDER: provider,
   };
   const claudeBin = validateClaudeBin(input.claudeBin);
@@ -188,14 +194,14 @@ export async function testRepo({ repo, base }, run = runProgram) {
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
   });
 
-  if (result.ok) return { ok: true, message: `Found the ${base} branch.` };
-  if (result.notFound) return { ok: false, message: 'Git is not installed, so the repository cannot be checked.' };
-  if (result.timedOut) return { ok: false, message: 'The repository did not answer in time. Check the address and your connection.' };
+  if (result.ok) return { ok: true, code: 'repoFound', params: { base }, message: `Found the ${base} branch.` };
+  if (result.notFound) return { ok: false, code: 'repoGitMissing', message: 'Git is not installed, so the repository cannot be checked.' };
+  if (result.timedOut) return { ok: false, code: 'repoTimeout', message: 'The repository did not answer in time. Check the address and your connection.' };
   // --exit-code answers 2 when it reached the repository but found no such branch
-  if (result.code === 2) return { ok: false, message: `The repository was reached, but it has no branch called "${base}".` };
+  if (result.code === 2) return { ok: false, code: 'repoNoBranch', params: { base }, message: `The repository was reached, but it has no branch called "${base}".` };
 
   const reason = result.stderr.split('\n').map((line) => line.trim()).find(Boolean) ?? 'unknown error';
-  return { ok: false, message: `Could not reach the repository: ${reason.slice(0, 300)}` };
+  return { ok: false, code: 'repoUnreachable', params: { reason: reason.slice(0, 300) }, message: `Could not reach the repository: ${reason.slice(0, 300)}` };
 }
 
 // ---------- tool checks ----------
@@ -218,7 +224,7 @@ async function checkClaude(env, run, chosen) {
   const using = `Using ${CLAUDE_SOURCE[source]}`;
 
   // An API key counts as a way in; its value is never read out or shown
-  if (env.ANTHROPIC_API_KEY) return { ...base, status: 'ok', detail: `Using the ANTHROPIC_API_KEY set in your environment. ${using}.` };
+  if (env.ANTHROPIC_API_KEY) return { ...base, status: 'ok', code: 'apiKey', params: { source }, detail: `Using the ANTHROPIC_API_KEY set in your environment. ${using}.` };
 
   const [auth, versionRun] = await Promise.all([run(bin, ['auth', 'status']), run(bin, ['--version'])]);
 
@@ -229,7 +235,7 @@ async function checkClaude(env, run, chosen) {
       bundled: 'The Claude Code that comes with the project could not be started. Run "npm install" again.',
       path: 'Claude Code was not found. Run "npm install" in this folder.',
     }[source];
-    return { ...base, status: 'fail', detail };
+    return { ...base, status: 'fail', code: `notFound.${source}`, detail };
   }
 
   let loggedIn;
@@ -244,17 +250,18 @@ async function checkClaude(env, run, chosen) {
   const version = versionRun.ok ? versionRun.stdout.trim().match(/^\d+(\.\d+)+/)?.[0] : null;
   const which = `${using}${version ? ` (${version})` : ''}.`;
   const login = `${quote(bin)} auth login`;
+  const params = { source, version, method };
 
-  if (loggedIn) return { ...base, status: 'ok', detail: `Signed in${method ? ` (${method})` : ''}. ${which}` };
-  if (loggedIn === false) return { ...base, status: 'fail', detail: `Not signed in yet. ${which}`, fix: login };
-  return { ...base, status: 'warn', detail: `Could not tell whether you are signed in. ${which}`, fix: login };
+  if (loggedIn) return { ...base, status: 'ok', code: 'signedIn', params, detail: `Signed in${method ? ` (${method})` : ''}. ${which}` };
+  if (loggedIn === false) return { ...base, status: 'fail', code: 'notSignedIn', params, detail: `Not signed in yet. ${which}`, fix: login };
+  return { ...base, status: 'warn', code: 'unknown', params, detail: `Could not tell whether you are signed in. ${which}`, fix: login };
 }
 
 async function checkGit(run) {
   const base = { id: 'git', label: 'Git', required: true };
   const result = await run('git', ['--version']);
   if (result.ok) return { ...base, status: 'ok', detail: result.stdout.trim() };
-  return { ...base, status: 'fail', detail: 'Git was not found.', fix: 'Install it from https://git-scm.com/downloads' };
+  return { ...base, status: 'fail', code: 'gitMissing', detail: 'Git was not found. Install it from https://git-scm.com/downloads' };
 }
 
 async function checkProvider(provider, host, run) {
@@ -264,16 +271,29 @@ async function checkProvider(provider, host, run) {
   if (provider === 'gitlab' && host) args.push('--hostname', host);
 
   const result = await run(info.tool, args);
-  if (result.ok) return { ...base, status: 'ok', detail: 'Installed and signed in.' };
+  if (result.ok) return { ...base, status: 'ok', code: 'providerOk', detail: 'Installed and signed in. Pull requests can be opened straight from here.' };
   if (result.notFound) {
-    return { ...base, status: 'warn', detail: 'Not installed. It is only needed to open pull requests from here.', fix: `Install it from ${info.installUrl}, then run: ${info.loginCommand}` };
+    return {
+      ...base,
+      status: 'warn',
+      code: 'providerMissing',
+      params: { url: info.installUrl },
+      detail: `Not installed. It is only needed to open pull requests from here. Install it from ${info.installUrl}, then sign in with:`,
+      fix: info.loginCommand,
+    };
   }
-  return { ...base, status: 'warn', detail: 'Installed, but not signed in. It is only needed to open pull requests.', fix: info.loginCommand };
+  return {
+    ...base,
+    status: 'warn',
+    code: 'providerSignedOut',
+    detail: 'Installed, but not signed in. It is only needed to open pull requests. Sign in with:',
+    fix: info.loginCommand,
+  };
 }
 
 // provider and host come from the form; both are validated before they reach a command
 export async function runChecks({ provider = DEFAULTS.provider, gitlabHost, claudeBin, env = process.env, run = runProgram } = {}) {
-  if (!PROVIDERS[provider]) fail('Choose GitHub or GitLab.');
+  if (!PROVIDERS[provider]) fail('providerInvalid', 'Choose GitHub or GitLab.');
   const host = provider === 'gitlab' && gitlabHost ? validateHost(gitlabHost) : undefined;
 
   // A location typed in the form is checked first; a wrong one is reported, not thrown, because
@@ -283,7 +303,7 @@ export async function runChecks({ provider = DEFAULTS.provider, gitlabHost, clau
     claude = checkClaude(env, run, validateClaudeBin(claudeBin));
   } catch (error) {
     if (!(error instanceof OrchestratorError)) throw error;
-    claude = Promise.resolve({ id: 'claude', label: 'Claude Code', required: true, status: 'fail', detail: error.message });
+    claude = Promise.resolve({ id: 'claude', label: 'Claude Code', required: true, status: 'fail', code: error.code, params: error.params, detail: error.message });
   }
   return Promise.all([checkGit(run), claude, checkProvider(provider, host, run)]);
 }
@@ -314,7 +334,7 @@ export function writeEnvFile(settings, path = envFilePath()) {
   try {
     writeFileSync(path, buildEnvFile(template, settings), { flag: 'wx', mode: 0o600 });
   } catch (error) {
-    if (error.code === 'EEXIST') fail('A .env file already exists. Edit it by hand instead.');
+    if (error.code === 'EEXIST') fail('envExists', 'A .env file already exists. Edit it by hand instead.');
     throw error;
   }
   return path;
