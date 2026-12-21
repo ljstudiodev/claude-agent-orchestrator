@@ -130,6 +130,12 @@ const scroller = document.getElementById('panel');
 const nearBottom = (px) => scroller.clientHeight + scroller.scrollTop >= scroller.scrollHeight - px;
 const scrollToBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
 
+// The content area has a scrollbar and the header does not: tell the CSS how wide it is, so the right
+// edges of the header, the content and the footer line up (it changes as the scrollbar comes and goes).
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty('--scrollbar', `${scroller.offsetWidth - scroller.clientWidth}px`);
+}).observe(scroller);
+
 scroller.addEventListener(
   'scroll',
   () => {

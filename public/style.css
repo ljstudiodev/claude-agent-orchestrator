@@ -62,6 +62,17 @@
   /* raised: a lit top edge */
   --raise: inset 0 1px 0 rgb(var(--hi) / .07);
 
+  /* layout: one column of content, one left edge inside every card, three control heights.
+     Everything below reads these instead of picking its own number. */
+  --content: 1080px;                  /* the widest the content gets on a big screen */
+  --gutter: max(var(--s5), calc((100% - var(--content)) / 2)); /* side space of the page */
+  --inset-x: var(--s5);               /* side padding inside a card or bar: one edge for all of it */
+  --stack: var(--s5);                 /* between sections of a page */
+  --control-sm: 28px;                 /* small buttons, the mode switch, the language picker */
+  --control-md: 36px;                 /* buttons, tabs */
+  --control-lg: 44px;                 /* text fields */
+  --gutter-end: calc(var(--gutter) + var(--scrollbar, 0px)); /* right side of the header and footer: the content area has a scrollbar they do not */
+
   /* spacing and sizing: each step is at least ~25% bigger than the one before */
   --s1: 4px;
   --s2: 8px;
@@ -140,6 +151,11 @@
   }
 }
 
+/* Small screens: the side space shrinks everywhere at once */
+@media (max-width: 640px) {
+  :root { --gutter: var(--s4); --inset-x: var(--s4); --stack: var(--s4); }
+}
+
 * { box-sizing: border-box; }
 
 html { scrollbar-color: var(--surface-4) transparent; }
@@ -159,6 +175,10 @@ body {
 }
 
 button { font: inherit; }
+
+/* Do not leave one word alone on the last line, and balance short headings */
+p, .hint, .dialog-note, .check-detail { text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -185,7 +205,7 @@ button { font: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
-  padding: var(--s4) var(--s5);
+  padding: var(--s4) var(--gutter-end) var(--s4) var(--gutter);
 }
 
 .brand { display: flex; align-items: center; gap: var(--s3); }
@@ -216,13 +236,14 @@ button { font: inherit; }
 
 /* Language: a small raised control, like the secondary buttons */
 .lang {
+  min-height: var(--control-sm);
   padding: var(--s1) var(--s3);
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   background: var(--surface-3);
   color: var(--text);
   font: inherit;
-  font-size: var(--t-sm);
+  font-size: var(--t-xs);
   box-shadow: var(--elev-2), var(--raise);
   cursor: pointer;
 }
@@ -239,16 +260,15 @@ button { font: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
-  padding: var(--s4) var(--s5);
+  padding: var(--s3) var(--gutter-end) var(--s3) var(--gutter);
   background: var(--bar);
   box-shadow: 0 -10px 18px -14px rgb(var(--shade) / .7);
   color: var(--faint);
   font-size: var(--t-xs);
 }
 .footer[hidden] { display: none; }
-.footer-note { text-align: right; }
+.footer-note { text-align: right; white-space: nowrap; }
 .footer-state { font-weight: var(--w-strong); }
-@media (max-width: 640px) { .footer { padding: var(--s3) var(--s4); } }
 
 /* ---------- tabs ---------- */
 
@@ -256,7 +276,7 @@ button { font: inherit; }
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: 0 var(--s5) var(--s3);
+  padding: 0 var(--gutter-end) var(--s3) var(--gutter);
 }
 .tabbar[hidden] { display: none; }
 
@@ -278,7 +298,8 @@ button { font: inherit; }
   display: flex;
   align-items: center;
   gap: var(--s2);
-  padding: var(--s2) var(--s4);
+  min-height: var(--control-md);
+  padding: 0 var(--s4);
   border: 0;
   border-radius: var(--r-md);
   background: none;
@@ -316,8 +337,8 @@ button { font: inherit; }
   scrollbar-color: var(--surface-4) transparent;
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
-  padding: var(--s5);
+  gap: var(--stack);
+  padding: var(--s5) var(--gutter);
 }
 
 /* The name is big, the rest is small: they share a baseline instead of a center line */
@@ -334,6 +355,7 @@ button { font: inherit; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 .chip {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
@@ -371,7 +393,7 @@ button { font: inherit; }
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
-  padding: var(--s3) var(--s4);
+  padding: var(--s3) var(--inset-x);
   background: var(--surface-2);
   color: var(--faint);
   font-size: var(--t-xs);
@@ -412,14 +434,14 @@ button { font: inherit; }
   padding: var(--s3) 0;
   background: var(--well);
   box-shadow: var(--inset);
-  font: var(--w-normal) var(--t-sm) / 1.7 var(--mono);
+  font: var(--w-normal) var(--t-sm) / 1.55 var(--mono);
 }
 
 .line {
   display: grid;
   grid-template-columns: 74px 68px minmax(0, 1fr);
   gap: 0 var(--s3);
-  padding: 1px var(--s4);
+  padding: 0 var(--inset-x);
 }
 .line:hover { background: var(--hairline); }
 .time { color: var(--faint); }
@@ -432,13 +454,13 @@ button { font: inherit; }
 .detail { color: var(--muted); }
 
 .header-line {
-  margin: var(--s3) var(--s4) var(--s1);
+  margin: var(--s3) var(--inset-x) var(--s1);
   padding-top: var(--s2);
   border-top: 1px dashed var(--hairline);
   color: var(--faint);
 }
 .header-line:first-child { margin-top: 0; border-top: none; padding-top: 0; }
-.plain { padding: 1px var(--s4); color: var(--muted); white-space: pre-wrap; }
+.plain { padding: 0 var(--inset-x); color: var(--muted); white-space: pre-wrap; }
 
 /* ---------- empty state ---------- */
 
@@ -481,7 +503,7 @@ button { font: inherit; }
   line-height: 1.2;
   letter-spacing: -.01em;
 }
-.empty p { margin: 0; max-width: 34ch; }
+.empty p { margin: 0; max-width: 46ch; text-wrap: balance; }
 .empty .btn { margin-top: var(--s5); }
 
 .log-empty { margin: auto; color: var(--faint); }
@@ -489,16 +511,19 @@ button { font: inherit; }
 /* ---------- narrow screens ---------- */
 
 @media (max-width: 640px) {
-  .topbar { flex-wrap: wrap; padding: var(--s3) var(--s4); }
-  .tabbar { padding: 0 var(--s4) var(--s3); }
-  .panel { padding: var(--s4); gap: var(--s4); }
+  .topbar { flex-wrap: wrap; padding-top: var(--s3); padding-bottom: var(--s3); }
+  .panel { padding-top: var(--s4); padding-bottom: var(--s4); }
   .agent-head h2 { font-size: var(--t-2xl); }
 
-  /* time and kind share the first row, the text gets the full width below */
-  .line { grid-template-columns: auto 1fr; padding: 3px var(--s3); }
-  .line .text { grid-column: 1 / -1; }
-  .header-line { margin: var(--s3) var(--s3) var(--s1); }
-  .plain { padding: 1px var(--s3); }
+  /* time, kind and text stay on one row while the text fits; a long text drops below at full width */
+  .line { display: flex; flex-wrap: wrap; gap: 0 var(--s2); }
+  .line .text { flex: 1 1 16ch; min-width: 0; }
+  .agent-head .agent-actions { margin-left: 0; }
+}
+
+/* On a phone the header keeps the logo and the language; the agent count is already visible in the tabs */
+@media (max-width: 480px) {
+  .topbar-status { display: none; }
 }
 
 /* ---------- modes, buttons ---------- */
@@ -514,7 +539,9 @@ button { font: inherit; }
   box-shadow: var(--inset);
 }
 .mode {
-  padding: var(--s1) var(--s4);
+  min-height: var(--control-sm);
+  white-space: nowrap;
+  padding: 0 var(--s4);
   border: 0;
   border-radius: var(--r-sm);
   background: none;
@@ -535,7 +562,12 @@ button { font: inherit; }
 
 /* Secondary by default: clear, not loud. It sits a little above the page (lit top edge, tight shadow). */
 .btn {
-  padding: var(--s2) var(--s4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-md);
+  padding: 0 var(--s4);
+  white-space: nowrap;
   border: 0;
   border-radius: var(--r-sm);
   background: var(--surface-3);
@@ -567,7 +599,7 @@ button { font: inherit; }
 }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 
-.btn.small { padding: var(--s1) var(--s3); font-size: var(--t-xs); }
+.btn.small { min-height: var(--control-sm); padding: 0 var(--s3); font-size: var(--t-xs); }
 
 /* ---------- conversation ---------- */
 
@@ -580,7 +612,7 @@ button { font: inherit; }
 
 .chat {
   flex: 1;
-  padding: var(--s5) var(--s5) var(--s4);
+  padding: var(--s5) var(--inset-x) var(--s4);
   display: flex;
   flex-direction: column;
   gap: var(--s3);
@@ -592,7 +624,6 @@ button { font: inherit; }
   max-width: min(760px, 88%);
   padding: var(--s3) var(--s4);
   border-radius: var(--r-md);
-  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -666,7 +697,7 @@ button { font: inherit; }
   display: flex;
   gap: var(--s3);
   align-items: flex-end;
-  padding: var(--s4) var(--s5);
+  padding: var(--s4) var(--inset-x);
   position: sticky;
   bottom: 0;
   z-index: 2;
@@ -700,8 +731,8 @@ button { font: inherit; }
 }
 
 @media (max-width: 640px) {
-  .chat { padding: var(--s4) var(--s3); }
-  .composer { flex-direction: column; align-items: stretch; padding: var(--s3); }
+  .chat { padding-top: var(--s4); }
+  .composer { flex-direction: column; align-items: stretch; }
   .bubble { max-width: 100%; }
 }
 
@@ -710,7 +741,7 @@ button { font: inherit; }
 .setup {
   width: 100%;
   max-width: 680px;
-  margin: 0 auto;
+  margin: 0; /* starts at the same left edge as the logo and the rest of the page */
   display: flex;
   flex-direction: column;
   gap: var(--s5);
@@ -730,7 +761,7 @@ button { font: inherit; }
   display: flex;
   flex-direction: column;
   gap: var(--s4);
-  padding: var(--s5);
+  padding: var(--s5) var(--inset-x);
   border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--elev-2), var(--elev-1);
@@ -785,7 +816,8 @@ button { font: inherit; }
 .field[hidden] { display: none; }
 .field label { font-weight: var(--w-strong); font-size: var(--t-sm); color: var(--muted); }
 .field input, .field select {
-  padding: var(--s3) var(--s4);
+  min-height: var(--control-lg);
+  padding: 0 var(--s4);
   border: 0;
   border-radius: var(--r-md);
   background: var(--well);
@@ -803,7 +835,6 @@ button { font: inherit; }
 .result.error { color: var(--danger); }
 
 @media (max-width: 640px) {
-  .setup-card { padding: var(--s4); }
   .fix { flex-wrap: wrap; }
 }
 
@@ -819,7 +850,7 @@ button { font: inherit; }
 
 /* The closest layer: the lightest surface and the biggest shadow, over a dimmed, slightly blurred page */
 .dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - var(--s4) * 2));
   padding: 0;
   border: 0;
   border-radius: var(--r-lg);
@@ -831,7 +862,7 @@ button { font: inherit; }
   background: color-mix(in srgb, var(--bg) 65%, transparent);
   backdrop-filter: blur(3px);
 }
-.dialog-form { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s5); }
+.dialog-form { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s5) var(--inset-x); }
 .dialog h3 {
   margin: 0;
   font-family: var(--serif);
@@ -843,7 +874,7 @@ button { font: inherit; }
 .dialog-body { display: flex; flex-direction: column; gap: var(--s4); }
 .dialog-body p { margin: 0; color: var(--muted); }
 .dialog-note { margin: 0; color: var(--faint); font-size: var(--t-sm); }
-.dialog-buttons { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s2); }
+.dialog-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s2); }
 .dialog-message {
   padding: var(--s3) var(--s4) var(--s3) calc(var(--s4) + 3px);
   border-radius: var(--r-sm);
@@ -869,16 +900,6 @@ button { font: inherit; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.dialog .field input {
-  padding: var(--s3) var(--s4);
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--well);
-  box-shadow: var(--inset);
-  color: var(--text);
-  font: inherit;
-}
-.dialog .field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .hint.error { color: var(--danger); }
 .checkbox-row { display: flex; align-items: center; gap: var(--s2); }
 .checkbox-row label { color: var(--text); }
