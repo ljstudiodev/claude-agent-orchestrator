@@ -3,9 +3,9 @@
    Every value below is picked once and reused. Nothing else in this file should be a loose number
    or color: if something is missing, add it here first.
 
-   Color: navy (#0C2958, hue 218) and greys tinted toward the same hue, written in HSL so the
-   relationship between shades is readable. The tint gets a little stronger at the dark and light
-   ends so those greys do not look washed out.
+   Color: amber from the logo (#FDA500, hue 39) as the one brand color, on neutral greys with only a
+   faint yellow tint (hue 40, 5 to 8% saturation), written in HSL so the relationship between shades
+   is readable. The amber is kept for what the person can act on; the greys stay out of its way.
 
    Depth: light comes from above. Things that are closer (cards, dialogs, raised buttons) are lighter
    than what is behind them in the dark theme; things that are pushed in (fields, the log) are darker
@@ -16,27 +16,27 @@
   color-scheme: dark;
 
   /* greys: page, then each step closer to the viewer */
-  --bg: hsl(218 20% 15%);
-  --surface: hsl(218 18% 19.5%);
-  --surface-2: hsl(218 17% 23.5%);
-  --surface-3: hsl(218 16% 28.5%);
-  --surface-4: hsl(218 15% 34%);
-  --well: hsl(218 22% 11.5%);
-  --float: hsl(218 17% 25%); /* dialogs and notices: the closest layer */
-  --bar: hsl(218 24% 11.5%); /* header and footer: a little darker than the page, so they frame it */
-  --hairline: hsl(218 40% 100% / .07);
+  --bg: hsl(40 5% 15%);
+  --surface: hsl(40 5% 19.5%);
+  --surface-2: hsl(40 5% 23.5%);
+  --surface-3: hsl(40 5% 28.5%);
+  --surface-4: hsl(40 5% 34%);
+  --well: hsl(40 6% 11.5%);
+  --float: hsl(40 5% 25%); /* dialogs and notices: the closest layer */
+  --bar: hsl(40 6% 11.5%); /* header and footer: a little darker than the page, so they frame it */
+  --hairline: hsl(40 40% 100% / .07);
 
   /* text: one dark tone for primary, one grey for secondary, a lighter grey for tertiary */
-  --text: hsl(218 32% 95%);
-  --muted: hsl(218 15% 70%);
-  --faint: hsl(218 11% 58%);
+  --text: hsl(40 20% 95%);
+  --muted: hsl(40 7% 70%);
+  --faint: hsl(40 5% 58%);
 
   /* brand */
-  --brand: #0c2958;
-  --brand-hi: hsl(218 60% 29%); /* the top edge of a raised brand surface, picked by hand */
-  --brand-lo: hsl(218 80% 15%);
-  --on-brand: #ffffff;
-  --accent: hsl(218 82% 72%); /* the brand as text, focus and highlights on a dark page */
+  --brand: #fda500;
+  --brand-hi: hsl(42 100% 60%); /* the top edge of a raised brand surface, picked by hand */
+  --brand-lo: hsl(33 100% 42%);
+  --on-brand: hsl(35 90% 8%); /* amber is light: text on it is near-black */
+  --accent: hsl(40 98% 60%); /* the brand as text, focus and highlights on a dark page */
   --logo-star: #fda500; /* the logo's star: amber, as in the new logo (reads on both themes) */
 
   /* status: lighter, softer tones on dark */
@@ -44,10 +44,10 @@
   --waiting: hsl(40 78% 62%);
   --danger: hsl(4 84% 71%);
   --merged: hsl(262 64% 77%);
-  --idle: hsl(218 11% 50%);
+  --idle: hsl(40 5% 50%);
 
   /* shadows are colored with the page's own hue instead of pure black */
-  --shade: 6 10 20;
+  --shade: 10 8 4;
   --hi: 255 255 255; /* the light that catches a raised top edge */
 
   /* elevation: five steps, each a soft, large shadow plus a tight, dark one.
@@ -103,31 +103,31 @@
     color-scheme: light;
 
     /* in the light theme closer means whiter, so cards are lighter than the page */
-    --bg: hsl(218 32% 94%);
-    --surface: hsl(218 45% 99.5%);
-    --surface-2: hsl(218 34% 96.5%);
-    --surface-3: hsl(218 30% 92%);
-    --surface-4: hsl(218 28% 87.5%);
-    --well: hsl(218 32% 93%);
-    --float: hsl(218 45% 99.5%);
-    --bar: hsl(218 30% 90%);
-    --hairline: hsl(218 50% 20% / .08);
+    --bg: hsl(42 16% 94%);
+    --surface: hsl(42 30% 99.5%);
+    --surface-2: hsl(42 20% 96.5%);
+    --surface-3: hsl(42 14% 92%);
+    --surface-4: hsl(42 12% 87%);
+    --well: hsl(42 16% 92%);
+    --float: hsl(42 30% 99.5%);
+    --bar: hsl(42 14% 89.5%);
+    --hairline: hsl(40 40% 20% / .08);
 
-    --text: hsl(218 42% 12%);
-    --muted: hsl(218 17% 37%);
-    --faint: hsl(218 12% 55%);
+    --text: hsl(40 28% 11%);
+    --muted: hsl(40 8% 35%);
+    --faint: hsl(40 6% 45%);
 
-    --brand-hi: hsl(218 60% 31%);
-    --brand-lo: hsl(218 80% 15%);
-    --accent: #0c2958;
+    --brand-hi: hsl(42 100% 58%);
+    --brand-lo: hsl(33 100% 42%);
+    --accent: hsl(30 92% 34%); /* amber as text needs to be dark on a light page */
 
     --working: hsl(146 58% 28%);
     --waiting: hsl(34 92% 29%);
     --danger: hsl(4 68% 45%);
     --merged: hsl(262 46% 47%);
-    --idle: hsl(218 12% 66%);
+    --idle: hsl(40 6% 64%);
 
-    --shade: 20 36 78;
+    --shade: 60 45 10;
     --hi: 255 255 255;
 
     --elev-1: 0 1px 2px rgb(var(--shade) / .1), 0 0 0 1px var(--hairline);
@@ -444,8 +444,8 @@ button { font: inherit; }
   height: 88px;
   margin-bottom: var(--s5);
   border-radius: var(--r-lg);
-  background: linear-gradient(180deg, var(--brand-hi), var(--brand) 70%);
-  box-shadow: inset 0 1px 0 rgb(var(--hi) / .18), var(--elev-3);
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--brand) 20%, transparent), transparent 75%), var(--surface-2);
+  box-shadow: var(--elev-3), var(--raise);
   display: grid;
   place-items: center;
 }
@@ -453,7 +453,7 @@ button { font: inherit; }
   content: "";
   width: 44px;
   height: 44px;
-  background: #fff;
+  background: var(--logo-star);
   -webkit-mask: url("/logo.png") center / contain no-repeat;
   mask: url("/logo.png") center / contain no-repeat;
 }
@@ -581,11 +581,12 @@ button { font: inherit; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* You: the brand color. The agent: a quiet step above the card. Neither needs a border. */
+/* You: a tint of the brand (solid amber is kept for the buttons you press). The agent: a quiet step
+   above the card. Neither needs a border. */
 .msg.user .bubble {
-  background: var(--brand);
-  color: var(--on-brand);
-  box-shadow: inset 0 1px 0 var(--brand-hi), var(--elev-2);
+  background: color-mix(in srgb, var(--brand) 20%, var(--surface-2));
+  color: var(--text);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--brand) 25%, transparent), var(--elev-2);
   border-bottom-right-radius: var(--r-sm);
 }
 .msg.assistant .bubble {
