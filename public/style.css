@@ -78,10 +78,12 @@ body {
 
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand h1 { margin: 0; font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: .01em; }
+/* The logo is a one-color shape: used as a mask, it takes the theme's accent color */
 .brand-mark {
-  width: 12px; height: 12px; border-radius: 50%;
+  width: 26px; height: 26px;
   background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  -webkit-mask: url("/logo.png") center / contain no-repeat;
+  mask: url("/logo.png") center / contain no-repeat;
 }
 
 .topbar-status { color: var(--muted); font-size: 13px; }
