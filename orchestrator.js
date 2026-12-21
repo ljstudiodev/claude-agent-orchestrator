@@ -4,10 +4,11 @@
 //
 // Erros esperados (nome invalido, branch ocupada, PR nao mergeado...) sao lancados como
 // OrchestratorError, ja com a mensagem pronta para o usuario.
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { fetchIssue } from './jira.js';
 import * as github from './github-management.js';
 import * as gitlab from './gitlab-management.js';
@@ -313,5 +314,79 @@ export async function cleanAgent(
   if (logs) {
     rmSync(join(LOGS_FOLDER, `${name}.log`), { force: true });
     info(`${name}: log apagado`);
+  }
+}
+
+// ---------- consulta: o que os agentes estao fazendo (so leitura) ----------
+// Usado pelo dashboard. Nada aqui altera pastas, branches ou logs.
+
+const execFileAsync = promisify(execFile);
+
+async function gitOutputAsync(gitArgs, folder) {
+  const { stdout } = await execFileAsync('git', gitArgs, { cwd: folder, encoding: 'utf8' });
+  return stdout.trim();
+}
+
+export function logPath(name) {
+  return join(LOGS_FOLDER, `${name}.log`);
+}
+
+// Nomes das pastas dentro de agents/, em ordem alfabetica
+export function listAgentNames() {
+  if (!existsSync(AGENTS_FOLDER)) return [];
+  return readdirSync(AGENTS_FOLDER, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && isValidName(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+// Situacao do clone: branch, quantos arquivos com mudanca sem commit e quantos
+// commits a frente da base. Campos que o git nao conseguiu responder ficam null.
+export async function agentStatus(config, name) {
+  const folder = agentFolder(name);
+  const status = { name, folder, expectedBranch: branchName(config, name), branch: null, dirty: null, ahead: null };
+
+  try {
+    status.branch = await gitOutputAsync(['branch', '--show-current'], folder);
+    const changes = await gitOutputAsync(['status', '--porcelain'], folder);
+    status.dirty = changes ? changes.split('\n').length : 0;
+  } catch {
+    return status; // pasta que nao e um clone valido
+  }
+
+  try {
+    status.ahead = Number(await gitOutputAsync(['rev-list', '--count', `origin/${config.base}..HEAD`], folder));
+  } catch {
+    // clone sem origin/<base>: segue sem essa informacao
+  }
+  return status;
+}
+
+// Le o intervalo de bytes [start, end) de um arquivo. Devolve bytes (Buffer) e nao texto,
+// porque um caractere acentuado cortado no meio mudaria o tamanho ao virar texto.
+export function readFileRange(file, start, end) {
+  const length = end - start;
+  if (length <= 0) return Buffer.alloc(0);
+  const buffer = Buffer.alloc(length);
+  const fd = openSync(file, 'r');
+  try {
+    readSync(fd, buffer, 0, length, start);
+  } finally {
+    closeSync(fd);
+  }
+  return buffer;
+}
+
+// Resumo do log de um agente: quando mexeu pela ultima vez e qual foi o ultimo evento
+// registrado pelo log-hook.js (PROMPT, TOOL ou STOP). Sem log, tudo null.
+export function logInfo(name) {
+  const file = logPath(name);
+  try {
+    const { size, mtime } = statSync(file);
+    const tail = readFileRange(file, Math.max(0, size - 4096), size).toString('utf8');
+    const lastLine = tail.split('\n').filter((line) => /^\[[\d:]+\] [A-Z]+/.test(line)).pop();
+    return { hasLog: true, lastActivity: mtime.toISOString(), lastEvent: lastLine?.match(/^\[[\d:]+\] ([A-Z]+)/)?.[1] ?? null };
+  } catch {
+    return { hasLog: false, lastActivity: null, lastEvent: null };
   }
 }
