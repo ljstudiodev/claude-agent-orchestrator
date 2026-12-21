@@ -169,7 +169,12 @@
   box-shadow: none;
 }
 .field .field-row input:focus-visible { outline: none; }
+.field-row .tip-host { flex: none; }
 .field-row .btn { flex: none; min-height: var(--control-sm); }
+.btn.access.ok { background: color-mix(in srgb, var(--working) 16%, transparent); box-shadow: none; color: var(--working); }
+.btn.access.fail { background: color-mix(in srgb, var(--danger) 14%, transparent); box-shadow: none; color: var(--danger); }
+.btn.access.ok:hover:not(:disabled) { background: color-mix(in srgb, var(--working) 24%, transparent); }
+.btn.access.fail:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 22%, transparent); }
 .field label { font-weight: var(--w-strong); font-size: var(--t-sm); color: var(--muted); }
 .field input {
   min-height: var(--control-lg);

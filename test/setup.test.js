@@ -11,6 +11,7 @@ import {
   runProgram,
   testClaude,
   testRepo,
+  explainGitFailure,
   validateBranch,
   validateClaudeBin,
   validateHost,
@@ -169,7 +170,8 @@ test('tells a reachable repository from a missing branch and a missing repositor
 
   const missing = await testRepo({ repo: join(workDir, 'does-not-exist'), base: 'main' });
   assert.equal(missing.ok, false);
-  assert.match(missing.message, /Could not reach the repository/);
+  assert.equal(missing.code, 'repoMissing');
+  assert.match(missing.message, /No repository was found/);
 });
 
 test('repository test handles git missing and slow remotes', async () => {
@@ -488,4 +490,14 @@ test('every refusal carries a code, so the page can say it in the chosen languag
   assert.equal(codeOf(() => validateBranch('a..b', 'prefix')), 'prefixInvalid');
   assert.equal(codeOf(() => validateHost('a b')), 'hostInvalid');
   assert.equal(codeOf(() => validateSettings({ repo: 'git@github.com:a/b.git', provider: 'bitbucket' })), 'providerInvalid');
+});
+
+test('explains why git could not reach the repository', () => {
+  const codeFor = (stderr) => explainGitFailure(stderr)?.code;
+  assert.equal(codeFor("fatal: unable to access 'https://x.invalid/a.git/': Could not resolve host: x.invalid"), 'repoHost');
+  assert.equal(codeFor('git@github.com: Permission denied (publickey).'), 'repoSshKey');
+  assert.equal(codeFor("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), 'repoLogin');
+  assert.equal(codeFor("fatal: 'C:/x/y.git' does not appear to be a git repository"), 'repoMissing');
+  assert.equal(codeFor('remote: Repository not found.'), 'repoMissing');
+  assert.equal(codeFor('something nobody has seen'), undefined);
 });

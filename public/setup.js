@@ -3,6 +3,7 @@ import { el } from '/dom.js';
 import { createChoice } from '/choice.js';
 import { onLanguageChange } from '/i18n.js';
 import { describe } from '/messages.js';
+import { createAccessTest } from '/repo-access.js';
 import { createChecksCard } from '/checks-card.js';
 import { cardTitle, field, textInput } from '/setup-fields.js';
 import { TEXT, messageTable } from '/setup-text.js';
@@ -73,8 +74,7 @@ function buildSetup({ root, actions, defaults }, restore) {
   });
   const checks = createChecksCard({ readInputs, initial: restore?.checks });
 
-  const test = el('button', 'btn', TEXT.form.test);
-  test.type = 'button';
+  const access = createAccessTest(restore?.access);
   const save = createSaveButton(actions);
   const result = createResult(restore?.result);
 
@@ -98,7 +98,7 @@ function buildSetup({ root, actions, defaults }, restore) {
     cardTitle(2, TEXT.form.title),
     field('f-provider', TEXT.form.provider, provider),
     hostField,
-    field('f-repo', TEXT.form.repo, repo, { help: TEXT.form.repoHint, action: test }),
+    field('f-repo', TEXT.form.repo, repo, { help: TEXT.form.repoHint, action: access.host }),
     branches,
     advanced,
     result.node,
@@ -120,13 +120,12 @@ function buildSetup({ root, actions, defaults }, restore) {
   });
 
   const setBusy = (busy) => {
-    test.disabled = busy;
+    access.button.disabled = busy;
     save.disabled = busy;
   };
 
-  async function send(action, busyText) {
+  async function send(action) {
     setBusy(true);
-    result.show(() => busyText());
     try {
       return await postJson(`/api/setup/${action}`, values());
     } finally {
@@ -141,19 +140,30 @@ function buildSetup({ root, actions, defaults }, restore) {
   gitlabHost.addEventListener('change', () => checks.load({ providerOnly: true }));
   claudeBin.addEventListener('change', () => checks.load());
 
-  test.addEventListener('click', async () => {
+  let accessRun = 0;
+  const resetAccess = () => {
+    accessRun++;
+    access.reset();
+  };
+  [repo, base, claudeBin].forEach((input) => input.addEventListener('input', resetAccess));
+
+  access.button.addEventListener('click', async () => {
+    const run = ++accessRun;
+    access.set('testing');
     try {
-      const outcome = await send('test', () => TEXT.form.testing);
-      result.show(() => describeOutcome(outcome), outcome.ok ? 'ok' : 'error');
+      const outcome = await send('test');
+      if (run === accessRun) access.set(outcome.ok ? 'ok' : 'fail', () => describeOutcome(outcome));
     } catch (error) {
-      result.show(() => (error.code ? say(error) : `${TEXT.form.requestFailed}: ${error.message}`), 'error');
+      if (run !== accessRun) return;
+      access.set(error.code ? 'invalid' : 'fail', () => (error.code ? say(error) : `${TEXT.form.requestFailed}: ${error.message}`));
     }
   });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
-      await send('save', () => TEXT.form.saving);
+      result.show(() => TEXT.form.saving);
+      await send('save');
       result.show(() => TEXT.form.saved, 'ok');
       setBusy(true);
       setTimeout(() => location.reload(), RELOAD_DELAY_MS);
@@ -174,6 +184,7 @@ function buildSetup({ root, actions, defaults }, restore) {
     advancedOpen: advanced.open,
     checks: checks.snapshot(),
     result: result.snapshot(),
+    access: access.snapshot(),
   });
 }
 

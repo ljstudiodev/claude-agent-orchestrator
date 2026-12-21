@@ -187,6 +187,18 @@ export function validateSettings(input = {}) {
 
 // ---------- access to the repository ----------
 
+// What git printed when it could not reach the repository, as a reason the person can act on
+const GIT_FAILURES = [
+  { code: 'repoHost', pattern: /could not resolve host|name or service not known|unknown host/i, message: 'The server in the address could not be found. Check how it is spelled and your connection.' },
+  { code: 'repoSshKey', pattern: /permission denied \(publickey|host key verification failed/i, message: 'The server refused your SSH key. Check that the key is added to your account.' },
+  { code: 'repoLogin', pattern: /authentication failed|could not read username|terminal prompts disabled|invalid username or password/i, message: 'The repository asks for a login. Sign in with "gh auth login" or "glab auth login" and try again.' },
+  { code: 'repoMissing', pattern: /repository not found|does not appear to be a git repository|not found|does not exist/i, message: 'No repository was found at that address, or you do not have access to it.' },
+];
+
+export function explainGitFailure(stderr) {
+  return GIT_FAILURES.find(({ pattern }) => pattern.test(stderr));
+}
+
 // Asks the remote for the base branch without cloning. Never prompts for a password.
 export async function testRepo({ repo, base }, run = runProgram) {
   const result = await run('git', ['-c', 'protocol.ext.allow=never', 'ls-remote', '--exit-code', '--heads', '--', repo, base], {
@@ -200,6 +212,8 @@ export async function testRepo({ repo, base }, run = runProgram) {
   // --exit-code answers 2 when it reached the repository but found no such branch
   if (result.code === 2) return { ok: false, code: 'repoNoBranch', params: { base }, message: `The repository was reached, but it has no branch called "${base}".` };
 
+  const known = explainGitFailure(result.stderr);
+  if (known) return { ok: false, code: known.code, message: known.message };
   const reason = result.stderr.split('\n').map((line) => line.trim()).find(Boolean) ?? 'unknown error';
   return { ok: false, code: 'repoUnreachable', params: { reason: reason.slice(0, 300) }, message: `Could not reach the repository: ${reason.slice(0, 300)}` };
 }

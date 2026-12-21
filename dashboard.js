@@ -69,6 +69,7 @@ const PUBLIC_ASSETS = [
   'messages.js',
   'notify.js',
   'panel.js',
+  'repo-access.js',
   'scroll.js',
   'select.css',
   'select.js',
