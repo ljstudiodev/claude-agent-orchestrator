@@ -252,3 +252,142 @@ body {
   .header-line { margin: 10px 12px 4px; }
   .plain { padding: 1px 12px; }
 }
+
+/* ---------- modes, conversation, buttons ---------- */
+
+.modes { display: flex; gap: 6px; }
+.mode {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mode:hover { color: var(--text); }
+.mode[aria-pressed="true"] { color: var(--text); background: var(--surface-2); border-color: var(--accent); }
+.mode:focus-visible, .btn:focus-visible, .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.mode-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mode-body > .log-card { flex: 1; }
+
+.btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn[hidden] { display: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #0e1116; font-weight: 600; }
+.btn.danger { color: var(--danger); }
+.btn.danger:hover:not(:disabled) { border-color: var(--danger); }
+
+.chat-actions { display: flex; gap: 8px; }
+.chat-status { display: inline-flex; align-items: center; gap: 7px; }
+.chat-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); }
+.chat-status.working::before { background: var(--working); }
+.chat-status.needs_permission::before, .chat-status.waiting::before { background: var(--waiting); }
+.chat-status.error::before { background: var(--danger); }
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.msg { display: flex; }
+.msg.user { justify-content: flex-end; }
+.bubble {
+  max-width: min(760px, 88%);
+  padding: 8px 12px;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg.user .bubble { background: rgba(124, 156, 255, .16); border: 1px solid rgba(124, 156, 255, .3); }
+.msg.assistant .bubble { background: var(--surface-2); border: 1px solid var(--border); }
+
+.tool-row { display: flex; gap: 8px; font: 12.5px/1.5 var(--mono); color: var(--muted); }
+.tool-row .tool-name { color: var(--working); flex: none; margin: 0; }
+.tool-row .detail { overflow-wrap: anywhere; }
+
+.tool-result { font: 12px/1.5 var(--mono); color: var(--muted); }
+.tool-result summary { cursor: pointer; }
+.tool-result pre, .permission-more pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tool-result.error summary { color: var(--danger); }
+
+.note { align-self: center; color: var(--muted); font-size: 12px; }
+.note.danger { color: var(--danger); }
+
+.permission {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 184, 77, .45);
+  border-radius: 10px;
+  background: rgba(255, 184, 77, .06);
+}
+.permission.allowed { border-color: rgba(61, 220, 151, .4); background: none; }
+.permission.denied { border-color: var(--border); background: none; opacity: .8; }
+.permission-summary { font: 12.5px var(--mono); overflow-wrap: anywhere; }
+.permission-more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.permission-buttons { display: flex; gap: 8px; }
+.permission-result { font-size: 12px; font-weight: 600; }
+.permission-result.allowed { color: var(--working); }
+.permission-result.denied { color: var(--muted); }
+
+.composer {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  max-height: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .composer { flex-direction: column; align-items: stretch; }
+  .bubble { max-width: 100%; }
+}

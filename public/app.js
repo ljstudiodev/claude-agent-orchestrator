@@ -42,6 +42,39 @@ const TEXT = {
     ariaLabel: 'Log of',
     nothingYet: 'The agent has not logged anything yet.',
   },
+  modes: { chat: 'Conversation', log: 'Hook log' },
+  chat: {
+    connecting: 'connecting…',
+    states: {
+      idle: 'not started',
+      working: 'working…',
+      needs_permission: 'needs your permission',
+      waiting: 'waiting for you',
+      stopped: 'stopped',
+      error: 'failed',
+    },
+    taskLabel: 'What should this agent do?',
+    taskPlaceholder: 'Describe the task. The agent works in its own clone and asks before committing.',
+    start: 'Start agent',
+    again: 'Start again',
+    messageLabel: 'Message to the agent',
+    messagePlaceholder: 'Reply or give more instructions. Enter sends, Shift+Enter adds a line.',
+    send: 'Send',
+    interrupt: 'Interrupt',
+    stop: 'Stop',
+    allow: 'Allow',
+    deny: 'Deny',
+    allowed: 'Allowed',
+    denied: 'Denied',
+    wantsTo: 'wants to use',
+    details: 'details',
+    output: 'output',
+    session: (model, auth) => `${model || 'unknown model'} · ${auth === 'none' ? 'signed-in account' : auth}`,
+    turns: (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`,
+    done: 'Response finished',
+    failed: 'Response failed',
+    requestFailed: 'The request failed',
+  },
   ago: {
     never: 'never',
     now: 'just now',
@@ -59,7 +92,8 @@ const summaryEl = document.getElementById('summary');
 let agents = [];
 let reviewName = 'PR';
 let active = decodeURIComponent(location.hash.slice(1)) || null;
-let stream = null; // { source, name }
+let stream = null; // { source, name } of the hook log
+let chatSource = null; // EventSource of the conversation
 let view = null; // elements of the open panel
 let followLive = true;
 let reviewCache = {}; // name -> { at, value }
@@ -95,6 +129,20 @@ async function getJson(url) {
   if (!response.ok) throw new Error(`${response.status}`);
   return response.json();
 }
+
+// Actions are POSTs: the browser adds the Origin header and the session cookie by itself
+async function postJson(url, body) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `${response.status}`);
+  return data;
+}
+
+const agentUrl = (name, action) => `/api/agents/${encodeURIComponent(name)}/${action}`;
 
 // ---------- tabs ----------
 
@@ -157,6 +205,8 @@ function select(name) {
 function closeStream() {
   stream?.source.close();
   stream = null;
+  chatSource?.close();
+  chatSource = null;
 }
 
 function renderEmpty() {
@@ -177,6 +227,45 @@ function openPanel() {
   const head = el('div', 'agent-head');
   head.append(title, chips);
 
+  // Two ways to look at an agent: the conversation (started from here) and the hook log (also
+  // written by agents run from the terminal)
+  const modes = el('div', 'modes');
+  const modeButtons = {};
+  for (const mode of ['chat', 'log']) {
+    const button = el('button', 'mode', TEXT.modes[mode]);
+    button.type = 'button';
+    button.addEventListener('click', () => setMode(mode));
+    modeButtons[mode] = button;
+    modes.append(button);
+  }
+
+  const body = el('div', 'mode-body');
+  panelEl.replaceChildren(head, modes, body);
+  view = { chips, name: agent.name, body, modeButtons, mode: null };
+
+  renderChips(agent);
+  loadReview(agent.name);
+  setMode(agent.chat || !agent.lastActivity ? 'chat' : 'log');
+}
+
+function setMode(mode) {
+  if (!view) return;
+  stream?.source.close();
+  stream = null;
+  chatSource?.close();
+  chatSource = null;
+
+  view.mode = mode;
+  for (const [key, button] of Object.entries(view.modeButtons)) button.setAttribute('aria-pressed', String(key === mode));
+  view.body.replaceChildren();
+  delete view.log;
+  delete view.chat;
+
+  if (mode === 'log') buildLogView();
+  else buildChatView();
+}
+
+function buildLogView() {
   const live = el('span', 'live', TEXT.log.connecting);
   const follow = el('button', 'follow', TEXT.log.follow);
   follow.type = 'button';
@@ -186,12 +275,11 @@ function openPanel() {
 
   const log = el('div', 'log');
   log.tabIndex = 0;
-  log.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${agent.name}`);
+  log.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${view.name}`);
   const card = el('div', 'log-card');
   card.append(bar, log);
-
-  panelEl.replaceChildren(head, card);
-  view = { chips, live, follow, log, name: agent.name };
+  view.body.replaceChildren(card);
+  Object.assign(view, { live, follow, log });
 
   log.addEventListener('scroll', () => {
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -205,9 +293,230 @@ function openPanel() {
   });
 
   followLive = true;
-  renderChips(agent);
-  loadReview(agent.name);
-  openStream(agent.name);
+  openStream(view.name);
+}
+
+// ---------- conversation ----------
+
+const ACTIVE_STATES = new Set(['working', 'needs_permission', 'waiting']);
+
+function buildChatView() {
+  const status = el('span', 'chat-status', '');
+  const interrupt = el('button', 'btn', TEXT.chat.interrupt);
+  const stop = el('button', 'btn danger', TEXT.chat.stop);
+  interrupt.type = stop.type = 'button';
+  const actions = el('div', 'chat-actions');
+  actions.append(interrupt, stop);
+  const bar = el('div', 'log-bar');
+  bar.append(status, actions);
+
+  const list = el('div', 'chat');
+  list.tabIndex = 0;
+  list.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${view.name}`);
+  list.setAttribute('aria-live', 'polite');
+
+  const composer = el('form', 'composer');
+  const input = el('textarea');
+  input.rows = 3;
+  const label = el('label', 'sr-only');
+  const submit = el('button', 'btn primary');
+  submit.type = 'submit';
+  composer.append(label, input, submit);
+
+  const card = el('div', 'log-card');
+  card.append(bar, list, composer);
+  view.body.replaceChildren(card);
+
+  const chat = {
+    state: null,
+    list,
+    status,
+    input,
+    label,
+    submit,
+    interrupt,
+    stop,
+    following: true,
+    cards: new Map(), // permissionId -> element
+    toolNames: new Map(), // toolUseId -> tool name
+  };
+  view.chat = chat;
+
+  list.addEventListener('scroll', () => {
+    chat.following = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      composer.requestSubmit();
+    }
+  });
+  composer.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitComposer(chat);
+  });
+  interrupt.addEventListener('click', () => act('interrupt', {}));
+  stop.addEventListener('click', () => act('stop', {}));
+
+  applyChatState(chat, agents.find((a) => a.name === view.name)?.chat?.state ?? 'idle');
+  if (agents.find((a) => a.name === view.name)?.chat) openChatStream();
+}
+
+function openChatStream() {
+  chatSource?.close();
+  const name = view.name;
+  const chat = view.chat;
+  const source = new EventSource(agentUrl(name, 'chat'));
+  chatSource = source;
+
+  // On reconnect the server sends everything again: start from an empty list
+  source.addEventListener('init', (message) => {
+    if (view?.chat !== chat) return;
+    const data = JSON.parse(message.data);
+    chat.list.replaceChildren();
+    chat.cards.clear();
+    chat.toolNames.clear();
+    for (const event of data.events) renderChatEvent(chat, event);
+    applyChatState(chat, data.state);
+    chat.list.scrollTop = chat.list.scrollHeight;
+  });
+  source.addEventListener('event', (message) => {
+    if (view?.chat === chat) renderChatEvent(chat, JSON.parse(message.data));
+  });
+  source.addEventListener('state', (message) => {
+    if (view?.chat === chat) applyChatState(chat, JSON.parse(message.data));
+  });
+}
+
+function applyChatState(chat, state) {
+  chat.state = state;
+  const active = ACTIVE_STATES.has(state);
+  chat.status.className = `chat-status ${state}`;
+  chat.status.textContent = TEXT.chat.states[state] ?? state;
+  chat.interrupt.hidden = chat.stop.hidden = !active;
+  chat.interrupt.disabled = state !== 'working';
+
+  // Before the agent runs (or after it ended) the box takes the task; while it runs, messages
+  chat.label.textContent = active ? TEXT.chat.messageLabel : TEXT.chat.taskLabel;
+  chat.input.placeholder = active ? TEXT.chat.messagePlaceholder : TEXT.chat.taskPlaceholder;
+  chat.input.setAttribute('aria-label', chat.label.textContent);
+  chat.submit.textContent = active ? TEXT.chat.send : state === 'idle' ? TEXT.chat.start : TEXT.chat.again;
+}
+
+async function submitComposer(chat) {
+  const text = chat.input.value.trim();
+  if (!text) return;
+  const name = view.name;
+  const starting = !ACTIVE_STATES.has(chat.state);
+  chat.submit.disabled = true;
+  try {
+    await postJson(agentUrl(name, starting ? 'start' : 'message'), starting ? { task: text } : { text });
+    chat.input.value = '';
+    // A new run is a new session on the server: follow it from the start
+    if (starting && view?.chat === chat) openChatStream();
+    refresh();
+  } catch (error) {
+    showChatNote(chat, `${TEXT.chat.requestFailed}: ${error.message}`, 'danger');
+  } finally {
+    chat.submit.disabled = false;
+    chat.input.focus();
+  }
+}
+
+async function act(action, body) {
+  const chat = view?.chat;
+  if (!chat) return;
+  try {
+    await postJson(agentUrl(view.name, action), body);
+  } catch (error) {
+    showChatNote(chat, `${TEXT.chat.requestFailed}: ${error.message}`, 'danger');
+  }
+}
+
+function showChatNote(chat, text, kind) {
+  addChatItem(chat, el('div', `note ${kind}`, text));
+}
+
+function addChatItem(chat, node) {
+  chat.list.append(node);
+  if (chat.following) chat.list.scrollTop = chat.list.scrollHeight;
+}
+
+// Everything here comes from the agent or the model: textContent only, never HTML
+function renderChatEvent(chat, event) {
+  switch (event.type) {
+    case 'user': {
+      const bubble = el('div', 'msg user');
+      bubble.append(el('div', 'bubble', event.text));
+      return addChatItem(chat, bubble);
+    }
+    case 'assistant_text': {
+      const bubble = el('div', 'msg assistant');
+      bubble.append(el('div', 'bubble', event.text));
+      return addChatItem(chat, bubble);
+    }
+    case 'tool_use': {
+      chat.toolNames.set(event.toolUseId, event.tool);
+      const row = el('div', 'tool-row');
+      row.append(el('span', 'tool-name', event.tool), el('span', 'detail', event.summary));
+      return addChatItem(chat, row);
+    }
+    case 'tool_result': {
+      if (!event.text) return;
+      const box = el('details', `tool-result${event.isError ? ' error' : ''}`);
+      box.append(el('summary', '', `${chat.toolNames.get(event.toolUseId) ?? 'tool'} ${TEXT.chat.output}`), el('pre', '', event.text));
+      return addChatItem(chat, box);
+    }
+    case 'permission':
+      return addChatItem(chat, buildPermissionCard(chat, event));
+    case 'permission_resolved':
+      return markPermission(chat, event.permissionId, event.status);
+    case 'session':
+      return addChatItem(chat, el('div', 'note', TEXT.chat.session(event.model, event.auth)));
+    case 'result': {
+      const parts = [event.isError ? TEXT.chat.failed : TEXT.chat.done];
+      if (event.turns) parts.push(TEXT.chat.turns(event.turns));
+      if (typeof event.costUsd === 'number') parts.push(`$${event.costUsd.toFixed(3)}`);
+      return addChatItem(chat, el('div', `note${event.isError ? ' danger' : ''}`, parts.join(' · ')));
+    }
+    case 'error':
+      return addChatItem(chat, el('div', 'note danger', event.message));
+    default:
+  }
+}
+
+function buildPermissionCard(chat, event) {
+  const card = el('div', 'permission');
+  const title = el('div', 'permission-title');
+  title.append(el('b', '', event.tool), ` ${TEXT.chat.wantsTo}`);
+  const summary = el('code', 'permission-summary', event.summary);
+  const more = el('details', 'permission-more');
+  more.append(el('summary', '', TEXT.chat.details), el('pre', '', event.detail));
+
+  const allow = el('button', 'btn primary', TEXT.chat.allow);
+  const deny = el('button', 'btn', TEXT.chat.deny);
+  allow.type = deny.type = 'button';
+  const buttons = el('div', 'permission-buttons');
+  buttons.append(allow, deny);
+  allow.addEventListener('click', () => answerPermission(event.permissionId, 'allow'));
+  deny.addEventListener('click', () => answerPermission(event.permissionId, 'deny'));
+
+  card.append(title, summary, more, buttons);
+  chat.cards.set(event.permissionId, card);
+  if (event.status !== 'pending') markPermission(chat, event.permissionId, event.status);
+  return card;
+}
+
+async function answerPermission(permissionId, decision) {
+  await act('permission', { permissionId, decision });
+}
+
+function markPermission(chat, permissionId, status) {
+  const card = chat.cards.get(permissionId);
+  if (!card) return;
+  card.classList.add(status);
+  const result = el('div', `permission-result ${status}`, status === 'allowed' ? TEXT.chat.allowed : TEXT.chat.denied);
+  card.querySelector('.permission-buttons')?.replaceWith(result);
 }
 
 function renderChips(agent) {
@@ -283,7 +592,7 @@ function buildLine(raw) {
 }
 
 function appendLog(text) {
-  if (!view) return;
+  if (!view?.log) return;
   const lines = text.split('\n').filter((line) => line !== '');
   if (!lines.length) return;
 
@@ -294,7 +603,7 @@ function appendLog(text) {
 }
 
 function showEmptyLog() {
-  if (view && !view.log.childElementCount) view.log.append(el('div', 'log-empty', TEXT.log.nothingYet));
+  if (view?.log && !view.log.childElementCount) view.log.append(el('div', 'log-empty', TEXT.log.nothingYet));
 }
 
 function openStream(name) {
@@ -302,25 +611,25 @@ function openStream(name) {
   stream = { source, name };
 
   source.addEventListener('open', () => {
-    if (!view) return;
+    if (!view?.live) return;
     view.live.className = 'live on';
     view.live.textContent = TEXT.log.live;
   });
   source.addEventListener('error', () => {
-    if (!view) return;
+    if (!view?.live) return;
     view.live.className = 'live off';
     view.live.textContent = TEXT.log.reconnecting;
   });
   // On reconnect the server sends the whole log again: clear first so nothing is duplicated
   source.addEventListener('init', (event) => {
-    if (!view) return;
+    if (!view?.log) return;
     view.log.replaceChildren();
     appendLog(JSON.parse(event.data));
     showEmptyLog();
     view.log.scrollTop = view.log.scrollHeight;
   });
   source.addEventListener('append', (event) => appendLog(JSON.parse(event.data)));
-  source.addEventListener('reset', () => view?.log.replaceChildren());
+  source.addEventListener('reset', () => view?.log?.replaceChildren());
 }
 
 // ---------- periodic refresh ----------
@@ -349,8 +658,11 @@ async function refresh() {
 
   if (!view || view.name !== active) openPanel();
   else {
-    renderChips(agents.find((a) => a.name === active));
+    const agent = agents.find((a) => a.name === active);
+    renderChips(agent);
     loadReview(active);
+    // An agent started elsewhere (another tab or window) appears here without a reload
+    if (view.mode === 'chat' && view.chat && agent.chat && !chatSource) openChatStream();
   }
 }
 
