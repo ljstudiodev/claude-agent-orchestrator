@@ -46,6 +46,8 @@ export function loadConfig(env = process.env) {
     providerName,
     // Command used to start Claude Code. Set CLAUDE_BIN to a full path when "claude" is not on the PATH
     claudeBin: env.CLAUDE_BIN || 'claude',
+    // true when CLAUDE_BIN was set on purpose; otherwise the Agent SDK uses the Claude Code it bundles
+    claudeBinExplicit: Boolean(env.CLAUDE_BIN),
     // Folder of the work branches: <prefix>/<task>. Defaults to "feature"
     workPrefix: (env.BRANCH_WORK_PREFIX || 'feature').replace(/\/+$/, ''),
   };
@@ -87,6 +89,12 @@ function requireFolder(name, folder) {
   if (!existsSync(folder)) {
     throw new OrchestratorError(`The folder ${folder} does not exist. Run this first: node index.js create ${name}`);
   }
+}
+
+// Throws unless the name is valid and its folder exists (created with "node index.js create")
+export function requireAgentFolder(name) {
+  requireName(name);
+  requireFolder(name, agentFolder(name));
 }
 
 // ---------- create: prepare the folders ----------
