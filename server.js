@@ -6,27 +6,28 @@
 import { readFileSync } from 'node:fs';
 import { createDashboard } from './dashboard.js';
 import * as orchestrator from './orchestrator.js';
+import { needsSetup } from './setup.js';
 import { bold, cyan, dim, green, link, printError, row } from './terminal.js';
 
-try {
-  process.loadEnvFile();
-} catch {
-  printError('Could not find the .env file', 'Copy .env.example to .env and fill in REPO_URL.');
-  process.exit(1);
-}
+// Without a .env file this is a first run: the dashboard starts anyway and asks for the settings
+const firstRun = needsSetup();
+let config = null;
 
-let config;
-try {
-  config = orchestrator.loadConfig();
-} catch (error) {
-  printError(error.message, 'Check your .env file.');
-  process.exit(1);
+if (!firstRun) {
+  try {
+    process.loadEnvFile();
+    config = orchestrator.loadConfig();
+  } catch (error) {
+    printError(error.message, 'Check your .env file.');
+    process.exit(1);
+  }
 }
 
 const HOST = '127.0.0.1'; // only this computer can reach the dashboard
 const PORT = Number(process.env.DASHBOARD_PORT) || 3210;
 
-const { server, sessions } = createDashboard({ config, port: PORT });
+const dashboard = createDashboard({ config, port: PORT });
+const { server } = dashboard;
 
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
@@ -49,9 +50,23 @@ function safeRepoUrl(repoUrl) {
   }
 }
 
+// First run: there is nothing to show yet, only where to go
+function printSetupBanner(version, url) {
+  console.log();
+  console.log(`  ${green('●')} ${bold('Agent Orchestrator')} ${dim(`v${version}`)}  ${dim('first-time setup')}`);
+  console.log();
+  console.log(row('Setup', cyan(link(url))));
+  console.log(row('Next', `open the link and follow the steps. It creates your ${bold('.env')} file`, { icon: dim('➜') }));
+  console.log();
+  console.log(`  ${dim('Hold Ctrl and click the link to open it  ·  Ctrl+C to stop')}`);
+  console.log();
+}
+
 function printBanner() {
   const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
   const url = `http://localhost:${PORT}/`;
+  if (firstRun) return printSetupBanner(version, url);
+
   const total = orchestrator.listAgentNames().length;
   const agents = total
     ? `${bold(total)} ${total === 1 ? 'agent' : 'agents'} in ${dim(`${orchestrator.AGENTS_FOLDER}/`)}`
@@ -72,7 +87,7 @@ function printBanner() {
 
 // Ctrl+C: end the agents first, so no Claude process is left running in the background
 function shutdown() {
-  sessions.stopAll();
+  dashboard.stopAll();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

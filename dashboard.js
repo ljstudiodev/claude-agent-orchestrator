@@ -9,6 +9,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SessionError, createSessionManager } from './agent-session.js';
 import * as orchestrator from './orchestrator.js';
+import * as setup from './setup.js';
 
 const HOST = '127.0.0.1'; // only this computer can reach the dashboard
 const PUBLIC_FOLDER = fileURLToPath(new URL('./public/', import.meta.url));
@@ -29,7 +30,7 @@ const CONTENT_TYPES = {
 };
 
 // Only these files are served from public/: no building a path from the URL
-const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
+const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/setup.js': 'setup.js', '/style.css': 'style.css' };
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
@@ -46,8 +47,30 @@ class RequestError extends Error {
   }
 }
 
-export function createDashboard({ config, port, queryFn }) {
-  const sessions = createSessionManager({ config, queryFn });
+// What the first-run setup uses. Replaceable, so tests do not need real tools.
+const REAL_SETUP_TOOLS = {
+  runChecks: setup.runChecks,
+  testRepo: setup.testRepo,
+  writeEnvFile: setup.writeEnvFile,
+  // Reads the .env file that was just written
+  loadConfig() {
+    process.loadEnvFile(setup.envFilePath());
+    return orchestrator.loadConfig();
+  },
+};
+
+// config is null on a first run (no .env yet): the dashboard then only offers the setup, and
+// turns into the normal dashboard as soon as the setup is saved.
+export function createDashboard({ config: initialConfig, port, queryFn, setupTools = REAL_SETUP_TOOLS }) {
+  let config = null;
+  let sessions = null;
+  let saving = false;
+
+  function activate(newConfig) {
+    config = newConfig;
+    sessions = createSessionManager({ config, queryFn });
+  }
+  if (initialConfig) activate(initialConfig);
 
   // ---------- security ----------
   //
@@ -310,11 +333,51 @@ export function createDashboard({ config, port, queryFn }) {
   const GET_ROUTES = new Set(['review', 'log', 'chat']);
   const POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop']);
 
+  // ---------- first-run setup ----------
+
+  async function handleSetup(req, res, pathname, searchParams) {
+    if (pathname === '/api/setup' && req.method === 'GET') {
+      return sendJson(res, 200, { needed: !config, defaults: setup.DEFAULTS });
+    }
+    if (config) return sendError(res, 409, 'Already set up. Edit the .env file by hand to change settings.');
+
+    if (pathname === '/api/setup/checks' && req.method === 'GET') {
+      const checks = await setupTools.runChecks({
+        provider: searchParams.get('provider') ?? setup.DEFAULTS.provider,
+        gitlabHost: searchParams.get('gitlabHost') || undefined,
+      });
+      return sendJson(res, 200, { checks });
+    }
+
+    if (req.method === 'POST' && (pathname === '/api/setup/test' || pathname === '/api/setup/save')) {
+      if (!allowedOrigins.has(req.headers.origin)) return sendError(res, 403, 'Origin not allowed');
+      const settings = setup.validateSettings(await readJson(req));
+      const access = { repo: settings.REPO_URL, base: settings.BRANCH_BASE };
+
+      if (pathname === '/api/setup/test') return sendJson(res, 200, await setupTools.testRepo(access));
+
+      // Saving checks the access again itself: it does not take the browser's word for it
+      if (saving) return sendError(res, 409, 'The setup is already being saved');
+      saving = true;
+      try {
+        const result = await setupTools.testRepo(access);
+        if (!result.ok) return sendJson(res, 422, { error: result.message });
+        setupTools.writeEnvFile(settings);
+        activate(setupTools.loadConfig());
+      } finally {
+        saving = false;
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    return sendError(res, 404, 'Not found');
+  }
+
   async function handle(req, res) {
     if (!allowedHosts.has(req.headers.host)) return sendError(res, 403, 'Host not allowed');
     if (!['GET', 'HEAD', 'POST'].includes(req.method)) return sendError(res, 405, 'Method not allowed');
 
-    const { pathname } = new URL(req.url, `http://${HOST}:${port}`);
+    const { pathname, searchParams } = new URL(req.url, `http://${HOST}:${port}`);
 
     if (!pathname.startsWith('/api/')) {
       if (req.method === 'POST') return sendError(res, 405, 'Method not allowed');
@@ -322,6 +385,10 @@ export function createDashboard({ config, port, queryFn }) {
     }
 
     if (!hasValidCookie(req)) return sendError(res, 401, 'Open the dashboard page first');
+
+    if (pathname === '/api/setup' || pathname.startsWith('/api/setup/')) return handleSetup(req, res, pathname, searchParams);
+    // Until the setup is saved there are no agents to talk about
+    if (!config) return sendJson(res, 409, { error: 'Setup required', setup: true });
 
     if (pathname === '/api/agents') {
       if (req.method === 'POST') return sendError(res, 405, 'Method not allowed');
@@ -372,10 +439,16 @@ export function createDashboard({ config, port, queryFn }) {
 
   return {
     server,
-    sessions,
+    get sessions() {
+      return sessions;
+    },
+    // Ends every running agent, so no Claude process is left behind
+    stopAll() {
+      sessions?.stopAll();
+    },
     // Stops every agent and the server
     close() {
-      sessions.stopAll();
+      sessions?.stopAll();
       server.closeAllConnections?.();
       return new Promise((resolve) => server.close(resolve));
     },
