@@ -1,4 +1,5 @@
 import { localize } from '/i18n.js';
+import { problemText } from '/problems.js';
 
 function h(tag, className, text) {
   const node = document.createElement(tag);
@@ -98,7 +99,7 @@ export function showDialog({
       controller.close();
     } catch (error) {
       busy = false;
-      message.textContent = error.message;
+      message.textContent = problemText(error);
       message.hidden = false;
       if (error.details) {
         detailsText.textContent = error.details;

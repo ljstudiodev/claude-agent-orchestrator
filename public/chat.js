@@ -1,5 +1,7 @@
 import { el } from '/dom.js';
 import { agentUrl, postJson } from '/api.js';
+import { showDialog } from '/dialog.js';
+import { problemText } from '/problems.js';
 import { findEntry, state } from '/state.js';
 import { scrollToBottom } from '/scroll.js';
 import { TEXT } from '/text.js';
@@ -35,7 +37,7 @@ async function sendAction(action, body) {
   try {
     await postJson(agentUrl(name, action), body);
   } catch (error) {
-    showNote(chat, `${TEXT.chat.requestFailed}: ${error.message}`, 'danger');
+    showNote(chat, `${TEXT.chat.requestFailed}: ${problemText(error)}`, 'danger');
   }
 }
 
@@ -114,8 +116,10 @@ function applyState(chat, chatState) {
   chat.state = chatState;
   const active = ACTIVE_STATES.has(chatState);
   chat.status.className = `chat-status ${chatState}`;
-  chat.status.textContent = TEXT.chat.states[chatState] ?? chatState;
+  const shown = chatState === 'idle' && chat.hasHistory ? 'stopped' : chatState;
+  chat.status.textContent = TEXT.chat.states[shown] ?? shown;
   chat.interrupt.hidden = chat.stop.hidden = !active;
+  chat.reset.hidden = !(state.view?.master && chat.hasHistory && chatState !== 'working' && chatState !== 'needs_permission');
   chat.interrupt.disabled = chatState !== 'working';
 
   const master = state.view?.master;
@@ -139,11 +143,14 @@ export function openChatStream() {
     chat.cards.clear();
     chat.toolNames.clear();
     for (const event of data.events) renderEvent(chat, event);
+    chat.hasHistory = data.events.length > 0;
     applyState(chat, data.state);
     scrollToBottom();
   });
   source.addEventListener('event', (message) => {
-    if (isCurrent()) renderEvent(chat, JSON.parse(message.data));
+    if (!isCurrent()) return;
+    chat.hasHistory = true;
+    renderEvent(chat, JSON.parse(message.data));
   });
   source.addEventListener('state', (message) => {
     if (isCurrent()) applyState(chat, JSON.parse(message.data));
@@ -162,11 +169,32 @@ async function submitComposer(chat, refresh) {
     if (starting && state.view?.chat === chat) openChatStream();
     refresh();
   } catch (error) {
-    showNote(chat, `${TEXT.chat.requestFailed}: ${error.message}`, 'danger');
+    showNote(chat, `${TEXT.chat.requestFailed}: ${problemText(error)}`, 'danger');
   } finally {
     chat.submit.disabled = false;
     chat.input.focus();
   }
+}
+
+function confirmReset(chat, refresh) {
+  showDialog({
+    title: TEXT.master.resetTitle,
+    body: [el('p', '', TEXT.master.resetText)],
+    confirmLabel: TEXT.master.resetSubmit,
+    busyLabel: TEXT.master.resetBusy,
+    danger: true,
+    onConfirm: async () => {
+      await postJson(agentUrl(state.view.name, 'reset'), {});
+      if (state.view?.chat !== chat) return;
+      state.chatSource?.close();
+      chat.list.replaceChildren(masterIntro());
+      chat.cards.clear();
+      chat.toolNames.clear();
+      chat.hasHistory = false;
+      applyState(chat, 'idle');
+      refresh();
+    },
+  });
 }
 
 function masterIntro() {
@@ -175,9 +203,9 @@ function masterIntro() {
   return box;
 }
 
-function buildHeaderBar(status, interrupt, stop) {
+function buildHeaderBar(status, reset, interrupt, stop) {
   const actions = el('div', 'chat-actions');
-  actions.append(interrupt, stop);
+  actions.append(reset, interrupt, stop);
   const bar = el('div', 'log-bar');
   bar.append(status, actions);
   return bar;
@@ -199,7 +227,9 @@ export function buildChatView(refresh) {
   const status = el('span', 'chat-status', '');
   const interrupt = el('button', 'btn', TEXT.chat.interrupt);
   const stop = el('button', 'btn danger', TEXT.chat.stop);
-  interrupt.type = stop.type = 'button';
+  const reset = el('button', 'btn', TEXT.master.reset);
+  interrupt.type = stop.type = reset.type = 'button';
+  reset.hidden = true;
 
   const list = el('div', 'chat');
   list.tabIndex = 0;
@@ -208,7 +238,7 @@ export function buildChatView(refresh) {
 
   const { composer, input, label, submit } = buildComposer();
   const card = el('div', 'log-card');
-  card.append(buildHeaderBar(status, interrupt, stop), list, composer);
+  card.append(buildHeaderBar(status, reset, interrupt, stop), list, composer);
   view.body.replaceChildren(card);
 
   const chat = {
@@ -218,8 +248,10 @@ export function buildChatView(refresh) {
     input,
     label,
     submit,
+    reset,
     interrupt,
     stop,
+    hasHistory: false,
     following: true,
     cards: new Map(),
     toolNames: new Map(),
@@ -238,6 +270,7 @@ export function buildChatView(refresh) {
   });
   interrupt.addEventListener('click', () => sendAction('interrupt', {}));
   stop.addEventListener('click', () => sendAction('stop', {}));
+  reset.addEventListener('click', () => confirmReset(chat, refresh));
 
   const agent = findEntry(view.name);
   applyState(chat, agent?.chat?.state ?? 'idle');
