@@ -32,7 +32,7 @@ const CONTENT_TYPES = {
 };
 
 // Only these files are served from public/: no building a path from the URL
-const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/setup.js': 'setup.js', '/dialog.js': 'dialog.js', '/agent-actions.js': 'agent-actions.js', '/style.css': 'style.css', '/logo.png': 'logo.png', '/favicon.png': 'favicon.png', '/wordmark.png': 'wordmark.png', '/i18n.js': 'i18n.js', '/locale-pt.js': 'locale-pt.js', '/locale-es.js': 'locale-es.js' };
+const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/setup.js': 'setup.js', '/dialog.js': 'dialog.js', '/agent-actions.js': 'agent-actions.js', '/style.css': 'style.css', '/logo.png': 'logo.png', '/favicon.png': 'favicon.png', '/wordmark.png': 'wordmark.png', '/i18n.js': 'i18n.js', '/locale-pt.js': 'locale-pt.js', '/locale-es.js': 'locale-es.js', '/select.js': 'select.js' };
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',

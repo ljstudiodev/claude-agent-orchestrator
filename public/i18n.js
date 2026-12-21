@@ -8,6 +8,7 @@
 
 import { pt } from '/locale-pt.js';
 import { es } from '/locale-es.js';
+import { createSelect } from '/select.js';
 
 export const LANGUAGES = [
   { code: 'en', label: 'English', html: 'en' },
@@ -57,17 +58,16 @@ export function localize(section, base) {
   return merge(base, TRANSLATIONS[currentLanguage()]?.[section]);
 }
 
-/** Fills a <select> with the languages and reloads the page in the one that is picked. */
-export function mountLanguageSelect(select) {
+/** Puts the language picker into `host`; picking a language reloads the page in it. */
+export function mountLanguageSelect(host, label) {
   const current = currentLanguage();
-  for (const language of LANGUAGES) {
-    const option = document.createElement('option');
-    option.value = language.code;
-    option.textContent = language.label;
-    option.lang = language.html;
-    select.append(option);
-  }
-  select.value = current;
+  const select = createSelect({
+    options: LANGUAGES.map((l) => ({ value: l.code, label: l.label, lang: l.html })),
+    value: current,
+    ariaLabel: label,
+    small: true,
+  });
+  host.append(select);
   document.documentElement.lang = LANGUAGES.find((l) => l.code === current).html;
   select.addEventListener('change', () => setLanguage(select.value));
 }

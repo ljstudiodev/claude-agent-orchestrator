@@ -3,12 +3,13 @@
 // and says how to do them when they are not. Text from the server goes in with textContent.
 
 import { localize } from '/i18n.js';
+import { createSelect } from '/select.js';
 
 const TEXT = localize('setup', {
   title: 'Welcome',
   intro: 'Two quick steps and you can start working with agents. Nothing is sent anywhere except to your own repository.',
   checks: {
-    title: '1. What this computer needs',
+    title: 'What this computer needs',
     loading: 'Checking…',
     recheck: 'Check again',
     optional: 'optional',
@@ -20,7 +21,7 @@ const TEXT = localize('setup', {
     afterFix: 'Ran a command? Press "Check again".',
   },
   form: {
-    title: '2. Your repository',
+    title: 'Your repository',
     provider: 'Where the repository lives',
     gitlabHost: 'GitLab address',
     gitlabHostHint: 'Only for a company-hosted GitLab, for example gitlab.yourcompany.com. Leave empty for gitlab.com.',
@@ -46,6 +47,17 @@ const TEXT = localize('setup', {
   providers: { github: 'GitHub', gitlab: 'GitLab' },
 });
 
+// A step title: the number in a small amber badge, then the words
+function cardTitle(number, text) {
+  const title = document.createElement('h3');
+  const badge = document.createElement('span');
+  badge.className = 'step-badge';
+  badge.textContent = String(number);
+  badge.setAttribute('aria-hidden', 'true'); // decorative: the heading order already tells the step
+  title.append(badge, text);
+  return title;
+}
+
 export async function renderSetup({ root, el, getJson, postJson, defaults }) {
   const page = el('div', 'setup');
   const head = el('div', 'setup-head');
@@ -60,7 +72,7 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
   recheck.type = 'button';
   const checksCard = el('section', 'setup-card');
   const checksHead = el('div', 'setup-card-head');
-  checksHead.append(el('h3', '', TEXT.checks.title), recheck);
+  checksHead.append(cardTitle(1, TEXT.checks.title), recheck);
   checksCard.append(checksHead, checksList, el('p', 'hint', TEXT.checks.afterFix));
 
   // ---------- step 2: form ----------
@@ -72,7 +84,7 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
     const wrap = el('div', 'field');
     const labelEl = el('label', '', label);
     labelEl.htmlFor = id;
-    control.id = id;
+    (control.labelTarget ?? control).id = id; // a custom control says which of its parts the label belongs to
     wrap.append(labelEl, control);
     if (hint) wrap.append(el('div', 'hint', hint));
     return wrap;
@@ -88,13 +100,10 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
     return control;
   }
 
-  const provider = el('select');
-  for (const [value, label] of Object.entries(TEXT.providers)) {
-    const option = el('option', '', label);
-    option.value = value;
-    provider.append(option);
-  }
-  provider.value = defaults.provider;
+  const provider = createSelect({
+    options: Object.entries(TEXT.providers).map(([value, label]) => ({ value, label })),
+    value: defaults.provider,
+  });
   const gitlabHost = input('gitlabHost', '');
   const repo = input('repo', '', TEXT.form.repoPlaceholder);
   const base = input('base', defaults.base);
@@ -117,7 +126,7 @@ export async function renderSetup({ root, el, getJson, postJson, defaults }) {
   buttons.append(test, save);
 
   form.append(
-    el('h3', '', TEXT.form.title),
+    cardTitle(2, TEXT.form.title),
     field('f-provider', TEXT.form.provider, provider),
     hostField,
     field('f-repo', TEXT.form.repo, repo, TEXT.form.repoHint),

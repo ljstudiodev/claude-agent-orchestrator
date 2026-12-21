@@ -129,7 +129,7 @@ export const pt = {
     title: 'Bem-vindo',
     intro: 'Dois passos rápidos e você pode começar a trabalhar com agentes. Nada é enviado a lugar nenhum, exceto ao seu próprio repositório.',
     checks: {
-      title: '1. O que este computador precisa',
+      title: 'O que este computador precisa',
       loading: 'Verificando…',
       recheck: 'Verificar de novo',
       optional: 'opcional',
@@ -140,7 +140,7 @@ export const pt = {
       afterFix: 'Executou um comando? Pressione "Verificar de novo".',
     },
     form: {
-      title: '2. Seu repositório',
+      title: 'Seu repositório',
       provider: 'Onde o repositório fica',
       gitlabHost: 'Endereço do GitLab',
       gitlabHostHint: 'Só para um GitLab da empresa, por exemplo gitlab.suaempresa.com. Deixe vazio para gitlab.com.',

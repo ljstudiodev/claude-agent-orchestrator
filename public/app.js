@@ -106,9 +106,7 @@ const tabbarEl = document.getElementById('tabbar');
 const footerEl = document.getElementById('footer');
 
 // The few texts that live in the page itself rather than being built here
-const languageEl = document.getElementById('language');
-mountLanguageSelect(languageEl);
-languageEl.setAttribute('aria-label', TEXT.page.language);
+mountLanguageSelect(document.getElementById('language'), TEXT.page.language);
 tabsEl.setAttribute('aria-label', TEXT.page.agents);
 document.getElementById('new-agent').textContent = TEXT.actions.newAgent;
 
