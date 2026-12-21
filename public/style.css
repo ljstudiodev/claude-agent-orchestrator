@@ -37,7 +37,7 @@
   --brand-lo: hsl(218 80% 15%);
   --on-brand: #ffffff;
   --accent: hsl(218 82% 72%); /* the brand as text, focus and highlights on a dark page */
-  --logo-star: hsl(218 68% 48%); /* the logo's star on a dark page: the brand hue, bright enough to see */
+  --logo-star: #fda500; /* the logo's star: amber, as in the new logo (reads on both themes) */
 
   /* status: lighter, softer tones on dark */
   --working: hsl(146 52% 62%);
@@ -120,7 +120,6 @@
     --brand-hi: hsl(218 60% 31%);
     --brand-lo: hsl(218 80% 15%);
     --accent: #0c2958;
-    --logo-star: #0c2958;
 
     --working: hsl(146 58% 28%);
     --waiting: hsl(34 92% 29%);
@@ -203,8 +202,7 @@ button { font: inherit; }
   text-indent: -999px;
   white-space: nowrap;
 }
-/* The real logo: the star as drawn, in the brand blue, with no tile around it. The brand navy is too dark
-   to see on the dark theme, so there it uses a brighter blue of the same hue. */
+/* The real logo: the star as drawn, in amber, with no tile around it. */
 .brand-mark {
   width: 34px;
   height: 34px;
