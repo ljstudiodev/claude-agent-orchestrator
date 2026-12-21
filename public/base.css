@@ -27,6 +27,7 @@ h1, h2, h3 { text-wrap: balance; }
   background: var(--bar);
   box-shadow: 0 10px 18px -14px rgb(var(--shade) / .7);
 }
+.chrome:has(.tabbar:not([hidden])) { box-shadow: none; }
 .chrome::before {
   content: "";
   display: block;
