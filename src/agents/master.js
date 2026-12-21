@@ -1,6 +1,6 @@
 // The main agent (called "master" in the code): a conversation that manages the other agents for the person. It has no file
 // or shell access of its own; its only tools are the operations below, which are the same ones
-// the dashboard offers. Anything that changes something waits for the person's approval.
+// the dashboard offers. What publishes or deletes something waits for the person's approval.
 //
 // No HTTP in here. The dashboard hands in the operations (`ops`), so this can be tested with
 // plain functions and a fake query function.
@@ -27,13 +27,15 @@ function line(agent) {
   return `- ${parts.join(', ')}`;
 }
 
-// readOnly tools run without asking; the others show a card the person has to approve
+// Tools that need no approval run at once: reading, and creating or starting an agent (the agent
+// itself still asks before it does anything risky, and it can be cleaned up). The others publish
+// or delete something, or talk to a running agent, so they show a card the person has to approve.
 export function masterTools(ops) {
   return [
     {
       name: 'list_agents',
       description: 'Lists every agent with its state and branch.',
-      readOnly: true,
+      needsApproval: false,
       schema: {},
       label: () => 'List the agents',
       async run() {
@@ -44,7 +46,7 @@ export function masterTools(ops) {
     {
       name: 'read_agent_conversation',
       description: 'Reads the latest messages of an agent that was started from the dashboard, to see what it did or is asking.',
-      readOnly: true,
+      needsApproval: false,
       schema: { name: agentName, last: z.number().int().min(1).max(LAST_MESSAGES_MAX).optional() },
       label: ({ name }) => `Read the conversation of ${name}`,
       async run({ name, last = LAST_MESSAGES_DEFAULT }) {
@@ -58,7 +60,7 @@ export function masterTools(ops) {
       description:
         'Creates an agent (its own clone and branch) and, when a task is given, starts it on that task. ' +
         'Use a short name taken from the task, like "fix-login" or "add-export".',
-      readOnly: false,
+      needsApproval: false,
       schema: { name: agentName, task: z.string().min(1).max(20000).optional().describe('What the agent has to do. Leave out to only prepare it.') },
       label: ({ name, task }) => (task ? `Create the agent ${name} and start it` : `Create the agent ${name}`),
       async run({ name, task }) {
@@ -71,7 +73,7 @@ export function masterTools(ops) {
     {
       name: 'send_to_agent',
       description: 'Sends a message to a running agent, for example a new instruction or an answer to its question.',
-      readOnly: false,
+      needsApproval: true,
       schema: { name: agentName, message: z.string().min(1).max(20000) },
       label: ({ name }) => `Send a message to ${name}`,
       async run({ name, message }) {
@@ -82,7 +84,7 @@ export function masterTools(ops) {
     {
       name: 'open_pull_request',
       description: 'Pushes the agent\'s branch and opens the pull request (or merge request) for it.',
-      readOnly: false,
+      needsApproval: true,
       schema: { name: agentName },
       label: ({ name }) => `Open the pull request of ${name}`,
       async run({ name }) {
@@ -93,7 +95,7 @@ export function masterTools(ops) {
     {
       name: 'clean_agent',
       description: 'Removes an agent whose pull request was merged: its folder and its branch. It refuses when the work is not merged.',
-      readOnly: false,
+      needsApproval: true,
       schema: { name: agentName },
       label: ({ name }) => `Clean up ${name}`,
       async run({ name }) {
@@ -115,7 +117,7 @@ export function masterPrompt(config) {
     '- Turn what the person asks for into agents. One task per agent. Pick a short name from the task (letters, numbers, "-" and "_").',
     '- Write the task for the agent as a clear brief: the goal, where in the code to look when you know, and what done looks like.',
     '- If a request is vague or could mean different things, ask one short question first. If it is clear, act.',
-    '- The person approves every action that changes something through a card, so call the tool directly: do not ask for permission in words first.',
+    '- Creating and starting agents needs no approval. Opening a review, cleaning an agent up and messaging a running agent show the person an approval card, so call the tool directly: do not ask for permission in words first.',
     '- You cannot read or edit code yourself. When the person needs code answers, have an agent look into it.',
     "- Answer in the language of the person's latest message. Keep answers short and plain.",
   ].join('\n');
@@ -150,7 +152,7 @@ export function createMaster({ config, ops, queryFn, claudeBin, store = null }) 
       claudeBin,
       queryFn,
       allowAlways: true,
-      autoAllow: (toolName) => byFullName.get(toolName)?.readOnly === true,
+      autoAllow: (toolName) => byFullName.get(toolName)?.needsApproval === false,
       describeTool: (toolName, input) => {
         const entry = byFullName.get(toolName);
         return entry ? { tool: entry.name, summary: entry.label(input ?? {}) } : undefined;

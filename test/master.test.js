@@ -47,10 +47,11 @@ function recordingOps(overrides = {}) {
 
 const toolNamed = (tools, name) => tools.find((entry) => entry.name === name);
 
-test('only the tools that read are allowed without asking', () => {
+test('reading and creating agents need no approval; publishing, deleting and messaging do', () => {
   const { ops } = recordingOps();
-  const readOnly = masterTools(ops).filter((entry) => entry.readOnly).map((entry) => entry.name).sort();
-  assert.deepEqual(readOnly, ['list_agents', 'read_agent_conversation']);
+  const names = (needsApproval) => masterTools(ops).filter((entry) => entry.needsApproval === needsApproval).map((entry) => entry.name).sort();
+  assert.deepEqual(names(false), ['create_agent', 'list_agents', 'read_agent_conversation']);
+  assert.deepEqual(names(true), ['clean_agent', 'open_pull_request', 'send_to_agent']);
 });
 
 test('list_agents says what each agent is doing', async () => {
@@ -126,9 +127,11 @@ test('the master runs with no built-in tools, its own tool server, and asks befo
   const { ops } = recordingOps();
   const { queryFn, calls } = fakeQuery(async ({ options, emit }) => {
     const read = await options.canUseTool('mcp__regent__list_agents', {});
-    const write = options.canUseTool('mcp__regent__create_agent', { name: 'demo', task: 'Fix' });
+    const create = await options.canUseTool('mcp__regent__create_agent', { name: 'demo', task: 'Fix' });
+    const write = options.canUseTool('mcp__regent__open_pull_request', { name: 'demo' });
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done' }] } });
     calls.firstDecision = read;
+    calls.createDecision = create;
     calls.writeDecision = write;
   });
   const master = createMaster({ config, ops, queryFn });
@@ -136,10 +139,11 @@ test('the master runs with no built-in tools, its own tool server, and asks befo
 
   await waitFor(() => session.state === 'needs_permission', 'needs_permission');
   const card = session.events.find((event) => event.type === 'permission');
-  assert.equal(card.tool, 'create_agent');
-  assert.equal(card.summary, 'Create the agent demo and start it');
+  assert.equal(card.tool, 'open_pull_request');
+  assert.equal(card.summary, 'Open the pull request of demo');
   assert.equal(card.canAlwaysAllow, true, 'the person can allow it for the rest of the conversation');
   assert.deepEqual(calls.firstDecision, { behavior: 'allow' });
+  assert.deepEqual(calls.createDecision, { behavior: 'allow' }, 'creating an agent does not ask');
 
   assert.deepEqual(calls.options.tools, []);
   assert.deepEqual(calls.options.settingSources, []);

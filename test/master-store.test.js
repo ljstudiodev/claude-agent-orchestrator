@@ -38,9 +38,9 @@ test('the store saves, reads back, ignores a broken file and clears', async () =
   const store = createMasterStore(file);
   assert.equal(store.load(), null, 'nothing saved yet');
 
-  store.save({ events: [{ id: 1, type: 'user', text: 'hi' }], sessionId: 's1', alwaysAllowed: ['mcp__regent__create_agent'] });
+  store.save({ events: [{ id: 1, type: 'user', text: 'hi' }], sessionId: 's1', alwaysAllowed: ['mcp__regent__send_to_agent'] });
   store.flush();
-  assert.deepEqual(store.load(), { events: [{ id: 1, type: 'user', text: 'hi' }], sessionId: 's1', alwaysAllowed: ['mcp__regent__create_agent'] });
+  assert.deepEqual(store.load(), { events: [{ id: 1, type: 'user', text: 'hi' }], sessionId: 's1', alwaysAllowed: ['mcp__regent__send_to_agent'] });
   assert.equal(existsSync(`${file}.tmp`), false, 'no temporary file is left');
 
   writeFileSync(file, '{ not json');
@@ -109,7 +109,7 @@ test('after a restart the conversation is back and the next message goes on with
 test('"always allow" is remembered across a restart', async () => {
   const stateFile = join(folder(), 'main-agent.json');
   const { queryFn } = fakeQuery(async ({ options, emit }) => {
-    options.canUseTool('mcp__regent__create_agent', { name: 'demo' });
+    options.canUseTool('mcp__regent__send_to_agent', { name: 'demo' });
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'asked' }] } });
   });
   const before = createMaster({ config, ops, queryFn, store: createMasterStore(stateFile) });
@@ -122,10 +122,10 @@ test('"always allow" is remembered across a restart', async () => {
 
   const decisions = [];
   const restoredQuery = fakeQuery(async ({ options }) => {
-    decisions.push(await options.canUseTool('mcp__regent__create_agent', { name: 'again' }));
+    decisions.push(await options.canUseTool('mcp__regent__send_to_agent', { name: 'again' }));
   });
   const after = createMaster({ config, ops, queryFn: restoredQuery.queryFn, store: createMasterStore(stateFile) });
-  assert.deepEqual(after.get().alwaysAllowed, ['mcp__regent__create_agent']);
+  assert.deepEqual(after.get().alwaysAllowed, ['mcp__regent__send_to_agent']);
   after.send('One more');
   await waitFor(() => decisions.length === 1, 'the decision');
   assert.deepEqual(decisions[0], { behavior: 'allow' }, 'no card this time');

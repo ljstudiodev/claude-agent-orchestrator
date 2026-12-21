@@ -6,7 +6,7 @@
   "scripts": {
     "dashboard": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "keywords": [],
   "author": "",
