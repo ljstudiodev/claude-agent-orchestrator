@@ -53,7 +53,7 @@ function safeRepoUrl(repoUrl) {
 // First run: there is nothing to show yet, only where to go
 function printSetupBanner(version, url) {
   console.log();
-  console.log(`  ${green('●')} ${bold('Agent Orchestrator')} ${dim(`v${version}`)}  ${dim('first-time setup')}`);
+  console.log(`  ${green('●')} ${bold('Regent')} ${dim(`v${version}`)}  ${dim('first-time setup')}`);
   console.log();
   console.log(row('Setup', cyan(link(url))));
   console.log(row('Next', `open the link and follow the steps. It creates your ${bold('.env')} file`, { icon: dim('➜') }));
@@ -74,7 +74,7 @@ function printBanner() {
   const provider = config.providerName === 'gitlab' ? 'GitLab' : 'GitHub';
 
   console.log();
-  console.log(`  ${green('●')} ${bold('Agent Orchestrator')} ${dim(`v${version}`)}  ${dim('dashboard')}`);
+  console.log(`  ${green('●')} ${bold('Regent')} ${dim(`v${version}`)}  ${dim('dashboard')}`);
   console.log();
   console.log(row('Local', cyan(link(url))));
   console.log(row('Agents', agents));
