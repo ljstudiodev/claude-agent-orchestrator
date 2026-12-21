@@ -1,6 +1,3 @@
-// The three things an agent needs besides the conversation: being created, having its work
-// proposed as a pull request, and being cleaned up afterwards. Each one asks for confirmation
-// first, because they clone a repository, publish a branch or delete folders.
 import { showDialog } from '/dialog.js';
 import { localize } from '/i18n.js';
 
@@ -77,15 +74,6 @@ function textInput(placeholder) {
 
 const NAME = /^[a-z0-9][a-z0-9_-]*$/i;
 
-/**
- * @param {object} context
- * @param {(url: string, body: object) => Promise<any>} context.postJson   rejects with .code / .details on failures
- * @param {(name: string, action: string) => string} context.agentUrl
- * @param {() => {branchPrefix: string, reviewName: string}} context.info
- * @param {(name: string) => Promise<void>} context.onCreated    called once the agent exists
- * @param {(name: string) => Promise<void>} context.onChanged    called after a PR or a clean-up
- * @param {(kind: 'success'|'error', text: string, link?: {href: string, label: string}) => void} context.notify
- */
 export function createAgentActions(context) {
   const { postJson, agentUrl, info, onCreated, onChanged, notify } = context;
 
@@ -138,7 +126,6 @@ export function createAgentActions(context) {
     });
   }
 
-  // Not merged: the person has to type the name of the agent before anything is deleted
   function forceCleanDialog(agent, logs) {
     const { reviewName } = info();
     const folder = `agents/${agent.name}`;
@@ -182,7 +169,6 @@ export function createAgentActions(context) {
         try {
           await postJson(agentUrl(agent.name, 'clean'), { logs: logs.checked });
         } catch (error) {
-          // Not merged: nothing was deleted yet, so ask again, this time for the name
           if (error.code === 'not_merged') {
             controller.close();
             forceCleanDialog(agent, logs.checked);

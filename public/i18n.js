@@ -1,19 +1,11 @@
-// Languages for the interface. English is the base: every module keeps its English text in code and
-// asks for it through localize(), which lays the chosen language's translation over it. A missing
-// translation therefore shows in English instead of breaking the page.
-//
-// The language is the person's choice (kept in this browser), or else the browser's own language.
-// Changing it reloads the page, so every piece of text is built again in the new language; the
-// conversations live on the server and come back as they were.
-
 import { pt } from '/locale-pt.js';
 import { es } from '/locale-es.js';
 import { createSelect } from '/select.js';
 
 export const LANGUAGES = [
-  { code: 'en', label: 'English', html: 'en' },
-  { code: 'pt', label: 'Português', html: 'pt-BR' },
-  { code: 'es', label: 'Español', html: 'es' },
+  { code: 'en', label: 'English', html: 'en', icon: 'flag-us' },
+  { code: 'pt', label: 'Português', html: 'pt-BR', icon: 'flag-br' },
+  { code: 'es', label: 'Español', html: 'es', icon: 'flag-es' },
 ];
 
 const TRANSLATIONS = { pt, es };
@@ -23,7 +15,7 @@ function readSaved() {
   try {
     return localStorage.getItem(STORAGE_KEY);
   } catch {
-    return null; // storage can be blocked: fall back to the browser's language
+    return null;
   }
 }
 
@@ -35,14 +27,15 @@ export function currentLanguage() {
   return known(fromBrowser) ? fromBrowser : 'en';
 }
 
-export function setLanguage(code) {
+function saveLanguage(code) {
   try {
     localStorage.setItem(STORAGE_KEY, code);
+    return true;
   } catch {
-    // not saved, but the reload below still shows the page in the chosen language this once
+    return false;
   }
-  location.reload();
 }
+
 
 const isPlain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -53,21 +46,55 @@ function merge(base, over) {
   return out;
 }
 
-/** The English text of one module, with the current language laid over it. */
-export function localize(section, base) {
-  return merge(base, TRANSLATIONS[currentLanguage()]?.[section]);
+const sections = new Map();
+const listeners = new Set();
+let language = currentLanguage();
+
+function assignInPlace(target, source) {
+  for (const key of Object.keys(source)) {
+    if (isPlain(source[key]) && isPlain(target[key])) assignInPlace(target[key], source[key]);
+    else target[key] = source[key];
+  }
 }
 
-/** Puts the language picker into `host`; picking a language reloads the page in it. */
-export function mountLanguageSelect(host, label) {
-  const current = currentLanguage();
+export function localize(section, base) {
+  const live = merge(base, TRANSLATIONS[language]?.[section]);
+  sections.set(section, { base, live });
+  return live;
+}
+
+export function onLanguageChange(listener) {
+  listeners.add(listener);
+}
+
+function htmlLanguage(code) {
+  return LANGUAGES.find((l) => l.code === code).html;
+}
+
+export function setLanguage(code) {
+  if (code === language) return;
+  language = code;
+  saveLanguage(code);
+  for (const [section, { base, live }] of sections) {
+    assignInPlace(live, merge(base, TRANSLATIONS[code]?.[section]));
+  }
+  document.documentElement.lang = htmlLanguage(code);
+  listeners.forEach((listener) => listener(code));
+}
+
+export function mountLanguageSelect(host, getLabel) {
+  const current = language;
   const select = createSelect({
-    options: LANGUAGES.map((l) => ({ value: l.code, label: l.label, lang: l.html })),
+    options: LANGUAGES.map((l) => ({ value: l.code, label: l.label, lang: l.html, icon: l.icon })),
     value: current,
-    ariaLabel: label,
+    ariaLabel: getLabel(),
     small: true,
   });
   host.append(select);
-  document.documentElement.lang = LANGUAGES.find((l) => l.code === current).html;
+  document.documentElement.lang = htmlLanguage(current);
   select.addEventListener('change', () => setLanguage(select.value));
+  onLanguageChange((code) => {
+    select.value = code;
+    select.setLabel(getLabel());
+  });
 }

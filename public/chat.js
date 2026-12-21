@@ -1,0 +1,230 @@
+import { el } from '/dom.js';
+import { agentUrl, postJson } from '/api.js';
+import { state } from '/state.js';
+import { scrollToBottom } from '/scroll.js';
+import { TEXT } from '/text.js';
+
+export const ACTIVE_STATES = new Set(['working', 'needs_permission', 'waiting']);
+
+function addItem(chat, node) {
+  chat.list.append(node);
+  if (chat.following) scrollToBottom();
+}
+
+function showNote(chat, text, kind) {
+  addItem(chat, el('div', `note ${kind}`, text));
+}
+
+function bubble(role, text) {
+  const message = el('div', `msg ${role}`);
+  message.append(el('div', 'bubble', text));
+  return message;
+}
+
+function markPermission(chat, permissionId, status) {
+  const card = chat.cards.get(permissionId);
+  if (!card) return;
+  card.classList.add(status);
+  const result = el('div', `permission-result ${status}`, status === 'allowed' ? TEXT.chat.allowed : TEXT.chat.denied);
+  card.querySelector('.permission-buttons')?.replaceWith(result);
+}
+
+async function sendAction(action, body) {
+  const { chat, name } = state.view ?? {};
+  if (!chat) return;
+  try {
+    await postJson(agentUrl(name, action), body);
+  } catch (error) {
+    showNote(chat, `${TEXT.chat.requestFailed}: ${error.message}`, 'danger');
+  }
+}
+
+function buildPermissionCard(chat, event) {
+  const card = el('div', 'permission');
+  const title = el('div', 'permission-title');
+  title.append(el('b', '', event.tool), ` ${TEXT.chat.wantsTo}`);
+  const summary = el('code', 'permission-summary', event.summary);
+  const more = el('details', 'permission-more');
+  more.append(el('summary', '', TEXT.chat.details), el('pre', '', event.detail));
+
+  const allow = el('button', 'btn primary', TEXT.chat.allow);
+  const deny = el('button', 'btn', TEXT.chat.deny);
+  allow.type = deny.type = 'button';
+  allow.addEventListener('click', () => sendAction('permission', { permissionId: event.permissionId, decision: 'allow' }));
+  deny.addEventListener('click', () => sendAction('permission', { permissionId: event.permissionId, decision: 'deny' }));
+  const buttons = el('div', 'permission-buttons');
+  buttons.append(allow, deny);
+
+  card.append(title, summary, more, buttons);
+  chat.cards.set(event.permissionId, card);
+  if (event.status !== 'pending') markPermission(chat, event.permissionId, event.status);
+  return card;
+}
+
+function resultNote(event) {
+  const parts = [event.isError ? TEXT.chat.failed : TEXT.chat.done];
+  if (event.turns) parts.push(TEXT.chat.turns(event.turns));
+  if (typeof event.costUsd === 'number') parts.push(`$${event.costUsd.toFixed(3)}`);
+  return el('div', `note${event.isError ? ' danger' : ''}`, parts.join(' · '));
+}
+
+function renderEvent(chat, event) {
+  switch (event.type) {
+    case 'user':
+      return addItem(chat, bubble('user', event.text));
+    case 'assistant_text':
+      return addItem(chat, bubble('assistant', event.text));
+    case 'tool_use': {
+      chat.toolNames.set(event.toolUseId, event.tool);
+      const row = el('div', 'tool-row');
+      row.append(el('span', 'tool-name', event.tool), el('span', 'detail', event.summary));
+      return addItem(chat, row);
+    }
+    case 'tool_result': {
+      if (!event.text) return undefined;
+      const box = el('details', `tool-result${event.isError ? ' error' : ''}`);
+      const label = `${chat.toolNames.get(event.toolUseId) ?? 'tool'} ${TEXT.chat.output}`;
+      box.append(el('summary', '', label), el('pre', '', event.text));
+      return addItem(chat, box);
+    }
+    case 'permission':
+      return addItem(chat, buildPermissionCard(chat, event));
+    case 'permission_resolved':
+      return markPermission(chat, event.permissionId, event.status);
+    case 'session':
+      return addItem(chat, el('div', 'note', TEXT.chat.session(event.model, event.auth)));
+    case 'result':
+      return addItem(chat, resultNote(event));
+    case 'error':
+      return addItem(chat, el('div', 'note danger', event.message));
+    default:
+      return undefined;
+  }
+}
+
+function applyState(chat, chatState) {
+  chat.state = chatState;
+  const active = ACTIVE_STATES.has(chatState);
+  chat.status.className = `chat-status ${chatState}`;
+  chat.status.textContent = TEXT.chat.states[chatState] ?? chatState;
+  chat.interrupt.hidden = chat.stop.hidden = !active;
+  chat.interrupt.disabled = chatState !== 'working';
+
+  chat.label.textContent = active ? TEXT.chat.messageLabel : TEXT.chat.taskLabel;
+  chat.input.placeholder = active ? TEXT.chat.messagePlaceholder : TEXT.chat.taskPlaceholder;
+  chat.input.setAttribute('aria-label', chat.label.textContent);
+  chat.submit.textContent = active ? TEXT.chat.send : chatState === 'idle' ? TEXT.chat.start : TEXT.chat.again;
+}
+
+export function openChatStream() {
+  state.chatSource?.close();
+  const { chat, name } = state.view;
+  const source = new EventSource(agentUrl(name, 'chat'));
+  state.chatSource = source;
+  const isCurrent = () => state.view?.chat === chat;
+
+  source.addEventListener('init', (message) => {
+    if (!isCurrent()) return;
+    const data = JSON.parse(message.data);
+    chat.list.replaceChildren();
+    chat.cards.clear();
+    chat.toolNames.clear();
+    for (const event of data.events) renderEvent(chat, event);
+    applyState(chat, data.state);
+    scrollToBottom();
+  });
+  source.addEventListener('event', (message) => {
+    if (isCurrent()) renderEvent(chat, JSON.parse(message.data));
+  });
+  source.addEventListener('state', (message) => {
+    if (isCurrent()) applyState(chat, JSON.parse(message.data));
+  });
+}
+
+async function submitComposer(chat, refresh) {
+  const text = chat.input.value.trim();
+  if (!text) return;
+
+  const starting = !ACTIVE_STATES.has(chat.state);
+  chat.submit.disabled = true;
+  try {
+    await postJson(agentUrl(state.view.name, starting ? 'start' : 'message'), starting ? { task: text } : { text });
+    chat.input.value = '';
+    if (starting && state.view?.chat === chat) openChatStream();
+    refresh();
+  } catch (error) {
+    showNote(chat, `${TEXT.chat.requestFailed}: ${error.message}`, 'danger');
+  } finally {
+    chat.submit.disabled = false;
+    chat.input.focus();
+  }
+}
+
+function buildHeaderBar(status, interrupt, stop) {
+  const actions = el('div', 'chat-actions');
+  actions.append(interrupt, stop);
+  const bar = el('div', 'log-bar');
+  bar.append(status, actions);
+  return bar;
+}
+
+function buildComposer() {
+  const composer = el('form', 'composer');
+  const input = el('textarea');
+  input.rows = 3;
+  const label = el('label', 'sr-only');
+  const submit = el('button', 'btn primary');
+  submit.type = 'submit';
+  composer.append(label, input, submit);
+  return { composer, input, label, submit };
+}
+
+export function buildChatView(refresh) {
+  const { view } = state;
+  const status = el('span', 'chat-status', '');
+  const interrupt = el('button', 'btn', TEXT.chat.interrupt);
+  const stop = el('button', 'btn danger', TEXT.chat.stop);
+  interrupt.type = stop.type = 'button';
+
+  const list = el('div', 'chat');
+  list.tabIndex = 0;
+  list.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${view.name}`);
+  list.setAttribute('aria-live', 'polite');
+
+  const { composer, input, label, submit } = buildComposer();
+  const card = el('div', 'log-card');
+  card.append(buildHeaderBar(status, interrupt, stop), list, composer);
+  view.body.replaceChildren(card);
+
+  const chat = {
+    state: null,
+    list,
+    status,
+    input,
+    label,
+    submit,
+    interrupt,
+    stop,
+    following: true,
+    cards: new Map(),
+    toolNames: new Map(),
+  };
+  view.chat = chat;
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      composer.requestSubmit();
+    }
+  });
+  composer.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitComposer(chat, refresh);
+  });
+  interrupt.addEventListener('click', () => sendAction('interrupt', {}));
+  stop.addEventListener('click', () => sendAction('stop', {}));
+
+  const agent = state.agents.find((a) => a.name === view.name);
+  applyState(chat, agent?.chat?.state ?? 'idle');
+  if (agent?.chat) openChatStream();
+}

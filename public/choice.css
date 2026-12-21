@@ -1,0 +1,39 @@
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+
+.choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  min-height: var(--control-lg);
+  padding: 0 var(--s4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  box-shadow: var(--raise), var(--elev-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--w-strong);
+  cursor: pointer;
+  transition: background-color .12s, box-shadow .12s;
+}
+.choice-option:hover { background: var(--surface-4); }
+.choice-option:active { box-shadow: none; transform: translateY(1px); }
+.choice-option[aria-checked="true"] {
+  background: var(--brand);
+  box-shadow: inset 0 1px 0 var(--brand-hi), var(--elev-2);
+  color: #fff;
+  text-shadow: 0 1px 1px rgb(0 0 0 / .25);
+}
+.choice-option[aria-checked="true"]:hover { background: var(--brand-hi); }
+.choice-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.choice-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.icon-github { mask-image: url("/icon-github.svg"); }
+.icon-gitlab { mask-image: url("/icon-gitlab.svg"); }

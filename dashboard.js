@@ -32,7 +32,60 @@ const CONTENT_TYPES = {
 };
 
 // Only these files are served from public/: no building a path from the URL
-const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/setup.js': 'setup.js', '/dialog.js': 'dialog.js', '/agent-actions.js': 'agent-actions.js', '/style.css': 'style.css', '/logo.png': 'logo.png', '/favicon.png': 'favicon.png', '/wordmark.png': 'wordmark.png', '/i18n.js': 'i18n.js', '/locale-pt.js': 'locale-pt.js', '/locale-es.js': 'locale-es.js', '/select.js': 'select.js' };
+const PUBLIC_ASSETS = [
+  'agent-actions.js',
+  'agent.css',
+  'api.js',
+  'app.js',
+  'base.css',
+  'buttons.css',
+  'chat.css',
+  'chat.js',
+  'check-row.js',
+  'checks-card.js',
+  'chips.js',
+  'choice.css',
+  'choice.js',
+  'command.js',
+  'dialog.css',
+  'dialog.js',
+  'dom.js',
+  'favicon.png',
+  'flag-br.svg',
+  'flag-es.svg',
+  'flag-us.svg',
+  'help.css',
+  'help.js',
+  'i18n.js',
+  'icon-check.svg',
+  'icon-copy.svg',
+  'icon-github.svg',
+  'icon-gitlab.svg',
+  'layout.css',
+  'locale-es.js',
+  'locale-pt.js',
+  'log.js',
+  'logo.png',
+  'messages.js',
+  'notify.js',
+  'panel.js',
+  'scroll.js',
+  'select.css',
+  'select.js',
+  'setup-fields.js',
+  'setup-text.js',
+  'setup.css',
+  'setup.js',
+  'state.js',
+  'tabs.js',
+  'terminal.js',
+  'text.js',
+  'toasts.css',
+  'tokens.css',
+  'wordmark.png',
+];
+
+const STATIC_FILES = Object.fromEntries([['/', 'index.html'], ...PUBLIC_ASSETS.map((file) => [`/${file}`, file])]);
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',
@@ -415,16 +468,16 @@ export function createDashboard({
       if (pathname === '/api/setup/test') {
         if (claude && !claude.ok) return sendJson(res, 200, claude);
         const repo = await setupTools.testRepo(access);
-        return sendJson(res, 200, claude && repo.ok ? { ...repo, message: `${claude.message} · ${repo.message}` } : repo);
+        return sendJson(res, 200, claude && repo.ok ? { ...repo, message: `${claude.message} · ${repo.message}`, parts: [claude, repo] } : repo);
       }
 
       // Saving checks the access again itself: it does not take the browser's word for it
       if (saving) return sendError(res, 409, 'The setup is already being saved');
       saving = true;
       try {
-        if (claude && !claude.ok) return sendJson(res, 422, { error: claude.message });
+        if (claude && !claude.ok) return sendJson(res, 422, { error: claude.message, code: claude.code, params: claude.params });
         const result = await setupTools.testRepo(access);
-        if (!result.ok) return sendJson(res, 422, { error: result.message });
+        if (!result.ok) return sendJson(res, 422, { error: result.message, code: result.code, params: result.params });
         setupTools.writeEnvFile(settings);
         activate(setupTools.loadConfig());
       } finally {
@@ -494,7 +547,7 @@ export function createDashboard({
 
   function describeError(error) {
     if (error instanceof RequestError) return { status: error.status, message: error.message, extra: error.extra };
-    if (error instanceof orchestrator.OrchestratorError) return { status: 400, message: error.message, extra: error.code ? { code: error.code } : {} };
+    if (error instanceof orchestrator.OrchestratorError) return { status: 400, message: error.message, extra: error.code ? { code: error.code, ...(error.params && { params: error.params }) } : {} };
     if (error instanceof SessionError) return { status: 409, message: error.message, extra: {} };
     return null;
   }

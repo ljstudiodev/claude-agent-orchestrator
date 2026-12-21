@@ -1,0 +1,135 @@
+:root {
+  color-scheme: dark;
+
+  --bg: hsl(40 5% 15%);
+  --surface: hsl(40 5% 19.5%);
+  --surface-2: hsl(40 5% 23.5%);
+  --surface-3: hsl(40 5% 28.5%);
+  --surface-4: hsl(40 5% 34%);
+  --well: hsl(40 6% 11.5%);
+  --float: hsl(40 5% 25%);
+  --bar: hsl(40 6% 11.5%);
+  --hairline: hsl(40 40% 100% / .07);
+
+  --text: hsl(40 20% 95%);
+  --muted: hsl(40 7% 70%);
+  --faint: hsl(40 5% 58%);
+
+  --brand: #fda500;
+  --brand-hi: hsl(42 100% 60%);
+  --brand-lo: hsl(33 100% 42%);
+  --on-brand: hsl(35 90% 8%);
+  --accent: hsl(40 98% 60%);
+  --logo-star: #fda500;
+
+  --working: hsl(146 52% 62%);
+  --waiting: hsl(40 78% 62%);
+  --danger: hsl(4 84% 71%);
+  --merged: hsl(262 64% 77%);
+  --idle: hsl(40 5% 50%);
+
+  --shade: 10 8 4;
+  --hi: 255 255 255;
+
+  --elev-1: 0 1px 2px rgb(var(--shade) / .45), 0 0 0 1px var(--hairline);
+  --elev-2: 0 2px 4px rgb(var(--shade) / .35), 0 1px 2px rgb(var(--shade) / .45);
+  --elev-3: 0 6px 14px rgb(var(--shade) / .38), 0 2px 4px rgb(var(--shade) / .3);
+  --elev-4: 0 14px 32px rgb(var(--shade) / .42), 0 3px 6px rgb(var(--shade) / .2);
+  --elev-5: 0 28px 64px rgb(var(--shade) / .5), 0 6px 12px rgb(var(--shade) / .12);
+
+  --inset: inset 0 2px 4px rgb(var(--shade) / .5), 0 1px 0 rgb(var(--hi) / .04);
+
+  --raise: inset 0 1px 0 rgb(var(--hi) / .07);
+
+  --content: 1080px;
+  --gutter: max(var(--s5), calc((100% - var(--content)) / 2));
+  --edge: var(--s5);
+  --inset-x: var(--s5);
+  --stack: var(--s5);
+  --control-sm: 28px;
+  --control-md: 36px;
+  --control-lg: 44px;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 14px;
+  --t-lg: 16px;
+  --t-xl: 20px;
+  --t-2xl: 24px;
+  --t-3xl: 30px;
+  --w-normal: 400;
+  --w-strong: 600;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+
+  --terminal-bg: hsl(40 6% 9%);
+  --terminal-faint: hsl(40 5% 52%);
+  --terminal-icon: hsl(40 8% 78%);
+  --terminal-text: hsl(40 20% 96%);
+  --terminal-command: hsl(40 92% 66%);
+  --terminal-args: hsl(100 42% 72%);
+
+  --border: var(--hairline);
+  --surface-hover: var(--surface-3);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --bg: hsl(42 16% 94%);
+    --surface: hsl(42 30% 99.5%);
+    --surface-2: hsl(42 20% 96.5%);
+    --surface-3: hsl(42 14% 92%);
+    --surface-4: hsl(42 12% 87%);
+    --well: hsl(42 16% 92%);
+    --float: hsl(42 30% 99.5%);
+    --bar: hsl(42 14% 89.5%);
+    --hairline: hsl(40 40% 20% / .08);
+
+    --text: hsl(40 28% 11%);
+    --muted: hsl(40 8% 35%);
+    --faint: hsl(40 6% 45%);
+
+    --brand-hi: hsl(42 100% 58%);
+    --brand-lo: hsl(33 100% 42%);
+    --accent: hsl(30 92% 34%);
+
+    --working: hsl(146 58% 28%);
+    --waiting: hsl(34 92% 29%);
+    --danger: hsl(4 68% 45%);
+    --merged: hsl(262 46% 47%);
+    --idle: hsl(40 6% 64%);
+
+    --shade: 60 45 10;
+    --hi: 255 255 255;
+
+    --elev-1: 0 1px 2px rgb(var(--shade) / .1), 0 0 0 1px var(--hairline);
+    --elev-2: 0 2px 4px rgb(var(--shade) / .08), 0 1px 2px rgb(var(--shade) / .12);
+    --elev-3: 0 6px 14px rgb(var(--shade) / .12), 0 2px 4px rgb(var(--shade) / .08);
+    --elev-4: 0 14px 32px rgb(var(--shade) / .16), 0 3px 6px rgb(var(--shade) / .06);
+    --elev-5: 0 28px 64px rgb(var(--shade) / .22), 0 6px 12px rgb(var(--shade) / .05);
+    --inset: inset 0 2px 3px rgb(var(--shade) / .14), 0 1px 0 rgb(var(--hi) / .9);
+    --raise: inset 0 1px 0 rgb(var(--hi) / .9);
+  }
+}
+
+@media (max-width: 640px) {
+  :root { --gutter: var(--s4); --edge: var(--s4); --inset-x: var(--s4); --stack: var(--s4); }
+}

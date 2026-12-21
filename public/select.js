@@ -1,13 +1,3 @@
-// A drop-down that looks like the rest of the interface instead of the system's own list.
-//
-// It is a button that opens a list (role "listbox"), so it works with the keyboard and with screen
-// readers like a native select: Enter, Space or the arrows open it; the arrows, Home, End and typing
-// move through the options; Enter or a click chooses; Escape or a click outside closes it. The list
-// is added to <body> and placed with position: fixed, so no scrolling area can cut it off, and it
-// opens upward when there is no room below.
-//
-// The result is a normal element: read and set `.value`, listen to the "change" event on it.
-
 let counter = 0;
 
 function h(tag, className, text) {
@@ -17,14 +7,6 @@ function h(tag, className, text) {
   return node;
 }
 
-/**
- * @param {object} options
- * @param {string} [options.id]          id of the button, so a <label for> can point at it
- * @param {{value: string, label: string, lang?: string}[]} options.options
- * @param {string} [options.value]
- * @param {string} [options.ariaLabel]   when there is no visible <label>
- * @param {boolean} [options.small]      a compact one, like a small button (the header)
- */
 export function createSelect({ id, options, value, ariaLabel, small = false }) {
   const uid = `select-${++counter}`;
   const root = h('div', small ? 'select small' : 'select');
@@ -35,9 +17,12 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
   button.setAttribute('aria-expanded', 'false');
   if (ariaLabel) button.setAttribute('aria-label', ariaLabel);
   const current = h('span', 'select-current');
+  const currentIcon = h('span', 'select-icon');
+  currentIcon.setAttribute('aria-hidden', 'true');
+  currentIcon.hidden = true;
   const caret = h('span', 'select-caret');
   caret.setAttribute('aria-hidden', 'true');
-  button.append(current, caret);
+  button.append(currentIcon, current, caret);
   root.append(button);
 
   const menu = h('div', small ? 'select-menu small' : 'select-menu');
@@ -47,7 +32,13 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
   if (ariaLabel) menu.setAttribute('aria-label', ariaLabel);
 
   const items = options.map((option, index) => {
-    const item = h('div', 'select-option', option.label);
+    const item = h('div', 'select-option');
+    if (option.icon) {
+      const icon = h('span', `select-icon ${option.icon}`);
+      icon.setAttribute('aria-hidden', 'true');
+      item.append(icon);
+    }
+    item.append(h('span', 'select-label', option.label));
     item.setAttribute('role', 'option');
     item.id = `${uid}-option-${index}`;
     if (option.lang) item.lang = option.lang;
@@ -64,6 +55,9 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
 
   function paint() {
     current.textContent = options[selected]?.label ?? '';
+    const icon = options[selected]?.icon;
+    currentIcon.hidden = !icon;
+    currentIcon.className = icon ? `select-icon ${icon}` : 'select-icon';
     items.forEach((item, index) => item.setAttribute('aria-selected', String(index === selected)));
   }
 
@@ -80,9 +74,9 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
     let left = rect.left;
-    if (left + width > window.innerWidth - 8) left = Math.max(8, rect.right - width); // grows to the left near the edge
+    if (left + width > window.innerWidth - 8) left = Math.max(8, rect.right - width);
     let top = rect.bottom + 4;
-    if (top + height > window.innerHeight - 8 && rect.top - height - 4 > 8) top = rect.top - height - 4; // no room below: open upward
+    if (top + height > window.innerHeight - 8 && rect.top - height - 4 > 8) top = rect.top - height - 4;
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
   }
@@ -114,7 +108,6 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
   const onOutside = (event) => {
     if (!menu.contains(event.target) && !button.contains(event.target)) close();
   };
-  // Scrolling the page moves the button away from the list: close it, except when the list itself scrolls
   const onScroll = (event) => {
     if (!menu.contains(event.target)) close();
   };
@@ -151,7 +144,6 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
     } else if (event.key === 'Tab') {
       close();
     } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      // typing the start of an option jumps to it
       clearTimeout(typedTimer);
       typed += event.key.toLowerCase();
       typedTimer = setTimeout(() => (typed = ''), 700);
@@ -172,7 +164,11 @@ export function createSelect({ id, options, value, ariaLabel, small = false }) {
       }
     },
   });
-  root.labelTarget = button; // what a <label for> should point at
+  root.labelTarget = button;
+  root.setLabel = (text) => {
+    button.setAttribute('aria-label', text);
+    menu.setAttribute('aria-label', text);
+  };
 
   paint();
   return root;

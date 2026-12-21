@@ -1,6 +1,3 @@
-// A modal dialog on top of the browser's own <dialog>: focus stays inside it, Esc closes it,
-// and it cannot be closed while its action is running. Text goes in with textContent only.
-
 import { localize } from '/i18n.js';
 
 function h(tag, className, text) {
@@ -14,20 +11,6 @@ const TEXT = localize('dialog', { cancel: 'Cancel', showDetails: 'Show what git 
 
 let counter = 0;
 
-/**
- * @param {object} options
- * @param {string} options.title
- * @param {Node[]} [options.body]            what goes between the title and the buttons
- * @param {string} options.confirmLabel
- * @param {string} [options.busyLabel]       the confirm button while the action runs
- * @param {string} [options.busyNote]        a line shown while the action runs (e.g. "this can take a while")
- * @param {string} [options.cancelLabel]
- * @param {boolean} [options.danger]         the confirm button looks dangerous
- * @param {boolean} [options.confirmDisabled]
- * @param {(controller) => Promise<void>} options.onConfirm  throw an Error to show it inside the dialog;
- *        an error may carry .details (what git printed), shown folded
- * @returns {{close(): void, setConfirmEnabled(enabled: boolean): void, submit(): void}}
- */
 export function showDialog({
   title,
   body = [],
@@ -60,7 +43,6 @@ export function showDialog({
   const detailsText = h('pre');
   detailsBox.append(h('summary', '', TEXT.showDetails), detailsText);
 
-  // Cancel comes first in the page order, so it is the first thing focused in a dangerous dialog
   const cancel = h('button', 'btn', cancelLabel);
   cancel.type = 'button';
   const confirm = h('button', `btn ${danger ? 'danger-solid' : 'primary'}`, confirmLabel);
@@ -89,7 +71,6 @@ export function showDialog({
   };
 
   cancel.addEventListener('click', () => controller.close());
-  // Esc, and a click on the backdrop, must not interrupt a clone or a push halfway
   dialog.addEventListener('cancel', (event) => {
     if (busy) event.preventDefault();
   });
