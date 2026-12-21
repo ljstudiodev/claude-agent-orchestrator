@@ -43,11 +43,12 @@
   align-self: flex-end;
   width: calc(var(--control-md) + var(--s1));
   height: calc(var(--control-md) + var(--s1));
-  border: 0;
+  border: var(--s1) solid transparent;
   border-radius: var(--r-md);
   background:
     linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
     linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat;
+  background-clip: padding-box;
   color: var(--faint);
   font-size: 0;
   cursor: pointer;
