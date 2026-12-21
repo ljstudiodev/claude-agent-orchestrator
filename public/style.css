@@ -64,14 +64,14 @@
 
   /* layout: one column of content, one left edge inside every card, three control heights.
      Everything below reads these instead of picking its own number. */
-  --content: 1080px;                  /* the widest the content gets on a big screen */
-  --gutter: max(var(--s5), calc((100% - var(--content)) / 2)); /* side space of the page */
+  --content: 1080px;                  /* the widest the content gets on a big screen; it sits in the middle */
+  --gutter: max(var(--s5), calc((100% - var(--content)) / 2)); /* side space of the content area */
+  --edge: var(--s5);                  /* side space of the header, tabs and footer: they use the full width */
   --inset-x: var(--s5);               /* side padding inside a card or bar: one edge for all of it */
   --stack: var(--s5);                 /* between sections of a page */
   --control-sm: 28px;                 /* small buttons, the mode switch, the language picker */
   --control-md: 36px;                 /* buttons, tabs */
   --control-lg: 44px;                 /* text fields */
-  --gutter-end: calc(var(--gutter) + var(--scrollbar, 0px)); /* right side of the header and footer: the content area has a scrollbar they do not */
 
   /* spacing and sizing: each step is at least ~25% bigger than the one before */
   --s1: 4px;
@@ -153,7 +153,7 @@
 
 /* Small screens: the side space shrinks everywhere at once */
 @media (max-width: 640px) {
-  :root { --gutter: var(--s4); --inset-x: var(--s4); --stack: var(--s4); }
+  :root { --gutter: var(--s4); --edge: var(--s4); --inset-x: var(--s4); --stack: var(--s4); }
 }
 
 * { box-sizing: border-box; }
@@ -205,7 +205,7 @@ h1, h2, h3 { text-wrap: balance; }
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
-  padding: var(--s4) var(--gutter-end) var(--s4) var(--gutter);
+  padding: var(--s4) var(--edge);
 }
 
 .brand { display: flex; align-items: center; gap: var(--s3); }
@@ -260,7 +260,7 @@ h1, h2, h3 { text-wrap: balance; }
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
-  padding: var(--s3) var(--gutter-end) var(--s3) var(--gutter);
+  padding: var(--s3) var(--edge);
   background: var(--bar);
   box-shadow: 0 -10px 18px -14px rgb(var(--shade) / .7);
   color: var(--faint);
@@ -276,7 +276,7 @@ h1, h2, h3 { text-wrap: balance; }
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: 0 var(--gutter-end) var(--s3) var(--gutter);
+  padding: 0 var(--edge) var(--s3);
 }
 .tabbar[hidden] { display: none; }
 
@@ -741,7 +741,7 @@ h1, h2, h3 { text-wrap: balance; }
 .setup {
   width: 100%;
   max-width: 680px;
-  margin: 0; /* starts at the same left edge as the logo and the rest of the page */
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--s5);
