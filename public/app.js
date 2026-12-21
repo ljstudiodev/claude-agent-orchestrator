@@ -114,13 +114,14 @@ let followLive = true;
 let reviewCache = {}; // name -> { at, value }
 
 // ---------- page scroll ----------
-// The page scrolls, not the boxes in it. "Following" means the reader is at the bottom, so new
+// Only the content area scrolls (the header stays put). "Following" means the reader is at the bottom, so new
 // lines keep it there; scrolling up stops that until they come back down.
 
-const nearBottom = (px) => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - px;
-const scrollToBottom = () => window.scrollTo(0, document.documentElement.scrollHeight);
+const scroller = document.getElementById('panel');
+const nearBottom = (px) => scroller.clientHeight + scroller.scrollTop >= scroller.scrollHeight - px;
+const scrollToBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
 
-window.addEventListener(
+scroller.addEventListener(
   'scroll',
   () => {
     if (view?.chat) view.chat.following = nearBottom(60);

@@ -145,12 +145,13 @@
 
 html { scrollbar-color: var(--surface-4) transparent; }
 
-/* The page itself scrolls (not the boxes inside it): the header stays at the top and the message
-   box stays at the bottom of the window while the conversation or the log grows between them. */
+/* The window never scrolls: the header (and the footer, on the setup) keep their place and only the
+   content between them scrolls. The message box stays at the bottom of that content. */
 body {
   margin: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -167,8 +168,8 @@ button { font: inherit; }
 /* Separated from the page by a soft shadow instead of a line, with one thin stripe of the brand
    color across the very top. */
 .chrome {
-  position: sticky;
-  top: 0;
+  flex: none;
+  position: relative;
   z-index: 5;
   background: var(--bar);
   box-shadow: 0 10px 18px -14px rgb(var(--shade) / .7);
@@ -179,8 +180,6 @@ button { font: inherit; }
   height: 3px;
   background: linear-gradient(90deg, var(--brand), var(--accent));
 }
-/* On a narrow screen the header is tall; let it scroll away instead of eating the window */
-@media (max-width: 640px) { .chrome { position: static; } }
 
 .topbar {
   display: flex;
@@ -218,10 +217,10 @@ button { font: inherit; }
 
 /* ---------- footer ---------- */
 
-/* Only shown on the first-run setup, and then it stays in view while the form scrolls */
+/* Only shown on the first-run setup; it keeps its place while the form scrolls above it */
 .footer {
-  position: sticky;
-  bottom: 0;
+  flex: none;
+  position: relative;
   z-index: 5;
   display: flex;
   align-items: center;
@@ -299,6 +298,9 @@ button { font: inherit; }
 
 .panel {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: var(--surface-4) transparent;
   display: flex;
   flex-direction: column;
   gap: var(--s5);
