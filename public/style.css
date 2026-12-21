@@ -187,13 +187,18 @@ button { font: inherit; }
 }
 
 .brand { display: flex; align-items: center; gap: var(--s3); }
+/* The word from the logo, drawn as a mask so it takes the text color of either theme. The heading
+   keeps its text for screen readers; it is only moved out of sight. */
 .brand h1 {
   margin: 0;
-  font-family: var(--serif);
-  font-size: var(--t-xl);
-  font-weight: var(--w-strong);
-  line-height: 1.2;
-  letter-spacing: -.01em;
+  width: 92px;
+  height: 17px;
+  background: var(--text);
+  -webkit-mask: url("/wordmark.png") left center / contain no-repeat;
+  mask: url("/wordmark.png") left center / contain no-repeat;
+  overflow: hidden;
+  text-indent: -999px;
+  white-space: nowrap;
 }
 /* The star sits white on a navy tile, like an app icon. On its own and in a light blue it read as
    an outlined hexagram, so it always gets the tile. */
