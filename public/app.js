@@ -4,15 +4,17 @@
 
 import { createAgentActions } from '/agent-actions.js';
 import { renderSetup } from '/setup.js';
+import { localize, mountLanguageSelect } from '/i18n.js';
 
 const REFRESH_MS = 4000;
 const REVIEW_REFRESH_MS = 30000;
 const MAX_LINES = 2000;
 
-// Every piece of text shown in the interface lives here, so a translation
-// (e.g. pt-BR) later only needs another object like this one.
-const TEXT = {
+// Every piece of text shown in the interface lives here in English; locale-pt.js and locale-es.js
+// hold the translations, laid over it by localize().
+const TEXT = localize('app', {
   state: { working: 'working', waiting: 'waiting for you', idle: 'idle' },
+  page: { agents: 'Agents', language: 'Language' },
   summary: {
     agent: 'agent',
     agents: 'agents',
@@ -95,13 +97,20 @@ const TEXT = {
     hours: (n) => `${n} h ago`,
     days: (n) => `${n} d ago`,
   },
-};
+});
 
 const tabsEl = document.getElementById('tabs');
 const panelEl = document.getElementById('panel');
 const summaryEl = document.getElementById('summary');
 const tabbarEl = document.getElementById('tabbar');
 const footerEl = document.getElementById('footer');
+
+// The few texts that live in the page itself rather than being built here
+const languageEl = document.getElementById('language');
+mountLanguageSelect(languageEl);
+languageEl.setAttribute('aria-label', TEXT.page.language);
+tabsEl.setAttribute('aria-label', TEXT.page.agents);
+document.getElementById('new-agent').textContent = TEXT.actions.newAgent;
 
 let agents = [];
 let reviewName = 'PR';
@@ -774,7 +783,8 @@ async function start() {
   if (setup.needed) {
     tabbarEl.hidden = true;
     // The footer exists only while configuring; once agents are being worked on it is gone
-    document.getElementById('footer-host').textContent = `${TEXT.footer.setup} · ${location.host}`;
+    document.getElementById('footer-state').textContent = TEXT.footer.setup;
+    document.getElementById('footer-host').textContent = location.host;
     footerEl.hidden = false;
     summaryEl.textContent = TEXT.summary.setup;
     return renderSetup({ root: panelEl, el, getJson, postJson, defaults: setup.defaults });

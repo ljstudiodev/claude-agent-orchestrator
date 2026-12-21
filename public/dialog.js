@@ -1,12 +1,16 @@
 // A modal dialog on top of the browser's own <dialog>: focus stays inside it, Esc closes it,
 // and it cannot be closed while its action is running. Text goes in with textContent only.
 
+import { localize } from '/i18n.js';
+
 function h(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+const TEXT = localize('dialog', { cancel: 'Cancel', showDetails: 'Show what git said' });
 
 let counter = 0;
 
@@ -30,7 +34,7 @@ export function showDialog({
   confirmLabel,
   busyLabel = '…',
   busyNote = '',
-  cancelLabel = 'Cancel',
+  cancelLabel = TEXT.cancel,
   danger = false,
   confirmDisabled = false,
   onConfirm,
@@ -54,7 +58,7 @@ export function showDialog({
   const detailsBox = h('details', 'dialog-details');
   detailsBox.hidden = true;
   const detailsText = h('pre');
-  detailsBox.append(h('summary', '', 'Show what git said'), detailsText);
+  detailsBox.append(h('summary', '', TEXT.showDetails), detailsText);
 
   // Cancel comes first in the page order, so it is the first thing focused in a dangerous dialog
   const cancel = h('button', 'btn', cancelLabel);

@@ -211,7 +211,22 @@ button { font: inherit; }
   mask: url("/logo.png") center / contain no-repeat;
 }
 
+.topbar-end { display: flex; align-items: center; gap: var(--s3); }
 .topbar-status { color: var(--faint); font-size: var(--t-sm); }
+
+/* Language: a small raised control, like the secondary buttons */
+.lang {
+  padding: var(--s1) var(--s3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--t-sm);
+  box-shadow: var(--elev-2), var(--raise);
+  cursor: pointer;
+}
+.lang:hover { background: var(--surface-4); }
 
 /* ---------- footer ---------- */
 
@@ -232,7 +247,7 @@ button { font: inherit; }
 }
 .footer[hidden] { display: none; }
 .footer-note { text-align: right; }
-.footer-brand { font-weight: var(--w-strong); letter-spacing: .08em; text-transform: uppercase; }
+.footer-state { font-weight: var(--w-strong); }
 @media (max-width: 640px) { .footer { padding: var(--s3) var(--s4); } }
 
 /* ---------- tabs ---------- */

@@ -2,8 +2,9 @@
 // proposed as a pull request, and being cleaned up afterwards. Each one asks for confirmation
 // first, because they clone a repository, publish a branch or delete folders.
 import { showDialog } from '/dialog.js';
+import { localize } from '/i18n.js';
 
-const TEXT = {
+const TEXT = localize('agentActions', {
   create: {
     title: 'New agent',
     intro: 'An agent works on one task, in its own copy of the repository and on its own branch.',
@@ -40,7 +41,7 @@ const TEXT = {
     submit: 'Delete anyway',
     busy: 'Deleting…',
   },
-};
+});
 
 function h(tag, className, text) {
   const node = document.createElement(tag);

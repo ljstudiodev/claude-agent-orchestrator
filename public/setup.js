@@ -2,7 +2,9 @@
 // Nothing here asks for a password or a token: it only checks that the sign-ins are done
 // and says how to do them when they are not. Text from the server goes in with textContent.
 
-const TEXT = {
+import { localize } from '/i18n.js';
+
+const TEXT = localize('setup', {
   title: 'Welcome',
   intro: 'Two quick steps and you can start working with agents. Nothing is sent anywhere except to your own repository.',
   checks: {
@@ -42,7 +44,7 @@ const TEXT = {
     writes: 'This creates a .env file in the project folder. It never contains passwords or tokens.',
   },
   providers: { github: 'GitHub', gitlab: 'GitLab' },
-};
+});
 
 export async function renderSetup({ root, el, getJson, postJson, defaults }) {
   const page = el('div', 'setup');
