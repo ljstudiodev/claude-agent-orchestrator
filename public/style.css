@@ -753,7 +753,7 @@ h1, h2, h3 { text-wrap: balance; }
   line-height: 1.15;
   letter-spacing: -.015em;
 }
-.setup h3 { margin: 0; font-size: var(--t-lg); font-weight: var(--w-strong); }
+.setup h3 { margin: 0; font-size: var(--t-lg); font-weight: var(--w-strong); line-height: 1.25; }
 /* The title and its sentence are one group: close together, with the page's section space only after it */
 .setup-head { display: flex; flex-direction: column; gap: var(--s2); }
 .setup-intro { margin: 0; color: var(--muted); }
@@ -767,7 +767,8 @@ h1, h2, h3 { text-wrap: balance; }
   background: var(--surface);
   box-shadow: var(--elev-2), var(--elev-1);
 }
-.setup-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+/* The title sits at the top of the card in both cards, whether or not there is a button beside it */
+.setup-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
 
 .checks { display: flex; flex-direction: column; gap: var(--s4); }
 .check { display: flex; gap: var(--s3); align-items: flex-start; }
