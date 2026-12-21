@@ -26,6 +26,7 @@ const TEXT = {
     hint: 'Each agent works on one task, in its own copy of the repository.',
     create: 'New agent',
   },
+  footer: { local: 'Runs on your machine' },
   actions: {
     newAgent: '+ New agent',
     openPr: (reviewName) => `Open ${reviewName}`,
@@ -100,6 +101,8 @@ const tabsEl = document.getElementById('tabs');
 const panelEl = document.getElementById('panel');
 const summaryEl = document.getElementById('summary');
 const tabbarEl = document.getElementById('tabbar');
+// Where this is running: the dashboard only listens on this machine
+document.getElementById('footer-host').textContent = `${TEXT.footer.local} · ${location.host}`;
 
 let agents = [];
 let reviewName = 'PR';

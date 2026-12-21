@@ -23,6 +23,7 @@
   --surface-4: hsl(218 15% 34%);
   --well: hsl(218 22% 11.5%);
   --float: hsl(218 17% 25%); /* dialogs and notices: the closest layer */
+  --bar: hsl(218 24% 11.5%); /* header and footer: a little darker than the page, so they frame it */
   --hairline: hsl(218 40% 100% / .07);
 
   /* text: one dark tone for primary, one grey for secondary, a lighter grey for tertiary */
@@ -109,6 +110,7 @@
     --surface-4: hsl(218 28% 87.5%);
     --well: hsl(218 32% 93%);
     --float: hsl(218 45% 99.5%);
+    --bar: hsl(218 30% 90%);
     --hairline: hsl(218 50% 20% / .08);
 
     --text: hsl(218 42% 12%);
@@ -168,7 +170,7 @@ button { font: inherit; }
   position: sticky;
   top: 0;
   z-index: 5;
-  background: var(--bg);
+  background: var(--bar);
   box-shadow: 0 10px 18px -14px rgb(var(--shade) / .7);
 }
 .chrome::before {
@@ -213,6 +215,23 @@ button { font: inherit; }
 }
 
 .topbar-status { color: var(--faint); font-size: var(--t-sm); }
+
+/* ---------- footer ---------- */
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s4) var(--s5);
+  background: var(--bar);
+  box-shadow: 0 -10px 18px -14px rgb(var(--shade) / .7);
+  color: var(--faint);
+  font-size: var(--t-xs);
+}
+.footer-note { text-align: right; }
+.footer-brand { font-weight: var(--w-strong); letter-spacing: .08em; text-transform: uppercase; }
+@media (max-width: 640px) { .footer { padding: var(--s3) var(--s4); } }
 
 /* ---------- tabs ---------- */
 
