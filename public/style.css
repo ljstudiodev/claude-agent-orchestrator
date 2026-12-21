@@ -16,19 +16,19 @@
   color-scheme: dark;
 
   /* greys: page, then each step closer to the viewer */
-  --bg: hsl(218 26% 8.5%);
-  --surface: hsl(218 22% 12.5%);
-  --surface-2: hsl(218 20% 16.5%);
-  --surface-3: hsl(218 18% 21%);
-  --surface-4: hsl(218 17% 26%);
-  --well: hsl(218 28% 6.5%);
-  --float: hsl(218 20% 17.5%); /* dialogs and notices: the closest layer */
+  --bg: hsl(218 20% 15%);
+  --surface: hsl(218 18% 19.5%);
+  --surface-2: hsl(218 17% 23.5%);
+  --surface-3: hsl(218 16% 28.5%);
+  --surface-4: hsl(218 15% 34%);
+  --well: hsl(218 22% 11.5%);
+  --float: hsl(218 17% 25%); /* dialogs and notices: the closest layer */
   --hairline: hsl(218 40% 100% / .07);
 
   /* text: one dark tone for primary, one grey for secondary, a lighter grey for tertiary */
   --text: hsl(218 32% 95%);
   --muted: hsl(218 15% 70%);
-  --faint: hsl(218 11% 52%);
+  --faint: hsl(218 11% 58%);
 
   /* brand */
   --brand: #0c2958;
@@ -42,10 +42,10 @@
   --waiting: hsl(40 78% 62%);
   --danger: hsl(4 84% 71%);
   --merged: hsl(262 64% 77%);
-  --idle: hsl(218 11% 44%);
+  --idle: hsl(218 11% 50%);
 
   /* shadows are colored with the page's own hue instead of pure black */
-  --shade: 3 6 14;
+  --shade: 6 10 20;
   --hi: 255 255 255; /* the light that catches a raised top edge */
 
   /* elevation: five steps, each a soft, large shadow plus a tight, dark one.
