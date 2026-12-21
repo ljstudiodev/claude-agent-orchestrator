@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as actions from './actions.js';
 import { SessionError, createSessionManager } from './agent-session.js';
 import * as orchestrator from './orchestrator.js';
 import * as setup from './setup.js';
@@ -41,9 +42,11 @@ const SECURITY_HEADERS = {
 
 // A problem with the request itself, answered with this status and message
 class RequestError extends Error {
-  constructor(status, message) {
+  // extra: more fields for the answer (a "code" the page can act on, the "details" git printed)
+  constructor(status, message, extra = {}) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -62,10 +65,17 @@ const REAL_SETUP_TOOLS = {
 
 // config is null on a first run (no .env yet): the dashboard then only offers the setup, and
 // turns into the normal dashboard as soon as the setup is saved.
-export function createDashboard({ config: initialConfig, port, queryFn, setupTools = REAL_SETUP_TOOLS }) {
+export function createDashboard({
+  config: initialConfig,
+  port,
+  queryFn,
+  setupTools = REAL_SETUP_TOOLS,
+  runSlowAction = actions.runSlowAction,
+}) {
   let config = null;
   let sessions = null;
   let saving = false;
+  const busy = new Map(); // agent name -> the slow action running for it (create, pr, clean)
 
   function activate(newConfig) {
     config = newConfig;
@@ -104,8 +114,8 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
     res.end(JSON.stringify(body));
   }
 
-  function sendError(res, status, message) {
-    sendJson(res, status, { error: message });
+  function sendError(res, status, message, extra = {}) {
+    sendJson(res, status, { error: message, ...extra });
   }
 
   async function sendStatic(res, pathname) {
@@ -295,10 +305,52 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
 
   // ---------- actions ----------
 
+  // Creating, opening a PR and cleaning run git and gh for a while, so they run in their own
+  // process (see actions-runner.js). One at a time per agent.
+  async function runSlow(action, name, options) {
+    if (busy.has(name)) throw new RequestError(409, `${name}: ${busy.get(name)} is already running`, { code: 'busy' });
+    busy.set(name, action);
+    try {
+      const result = await runSlowAction(action, name, options);
+      if (result.status === 'ok') return result;
+      const status = result.code === 'exists' || result.code === 'not_merged' ? 409 : 422;
+      throw new RequestError(status, result.message, { code: result.code, details: result.details });
+    } finally {
+      busy.delete(name);
+      reviewCache.delete(name); // the PR/MR state may have just changed
+    }
+  }
+
+  async function createAgent(name) {
+    if (orchestrator.listAgentNames().includes(name)) {
+      throw new RequestError(409, `${name}: the agent already exists`, { code: 'exists' });
+    }
+    const result = await runSlow('create', name);
+    return { name, message: result.message };
+  }
+
   async function runAction(action, name, body) {
     if (action === 'start') {
       const session = sessions.start(name, textField(body, 'task'));
       return { state: session.state };
+    }
+
+    // These two do not need a conversation: the agent may never have been started from here
+    if (action === 'pr') {
+      const result = await runSlow('pr', name);
+      return { message: result.message, url: result.url ?? null };
+    }
+    if (action === 'clean') {
+      if (sessions.get(name)?.isActive) {
+        throw new RequestError(409, `${name}: stop the agent before cleaning it up`, { code: 'running' });
+      }
+      const force = body.force === true;
+      // Deleting unmerged work: the page asks the person to type the name, and the server checks it too
+      if (force && body.confirmName !== name) {
+        throw new RequestError(400, 'Type the name of the agent to confirm', { code: 'confirm_name' });
+      }
+      const result = await runSlow('clean', name, { force, logs: body.logs === true });
+      return { message: result.message };
     }
 
     const session = sessions.get(name);
@@ -332,7 +384,7 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
 
   const AGENT_ROUTE = /^\/api\/agents\/([^/]+)\/([a-z]+)$/;
   const GET_ROUTES = new Set(['review', 'log', 'chat']);
-  const POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop']);
+  const POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop', 'pr', 'clean']);
 
   // ---------- first-run setup ----------
 
@@ -401,8 +453,17 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
     if (!config) return sendJson(res, 409, { error: 'Setup required', setup: true });
 
     if (pathname === '/api/agents') {
-      if (req.method === 'POST') return sendError(res, 405, 'Method not allowed');
-      return sendJson(res, 200, { agents: await listAgents(), reviewName: config.provider.reviewName });
+      if (req.method === 'POST') {
+        if (!allowedOrigins.has(req.headers.origin)) return sendError(res, 403, 'Origin not allowed');
+        const name = textField(await readJson(req), 'name');
+        if (!orchestrator.isValidName(name)) throw new RequestError(400, `${name}: invalid name, use letters, numbers, - and _`, { code: 'invalid_name' });
+        return sendJson(res, 200, await createAgent(name));
+      }
+      return sendJson(res, 200, {
+        agents: await listAgents(),
+        reviewName: config.provider.reviewName,
+        branchPrefix: config.workPrefix,
+      });
     }
 
     const route = pathname.match(AGENT_ROUTE);
@@ -431,16 +492,16 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
   }
 
   function describeError(error) {
-    if (error instanceof RequestError) return { status: error.status, message: error.message };
-    if (error instanceof orchestrator.OrchestratorError) return { status: 400, message: error.message };
-    if (error instanceof SessionError) return { status: 409, message: error.message };
+    if (error instanceof RequestError) return { status: error.status, message: error.message, extra: error.extra };
+    if (error instanceof orchestrator.OrchestratorError) return { status: 400, message: error.message, extra: error.code ? { code: error.code } : {} };
+    if (error instanceof SessionError) return { status: 409, message: error.message, extra: {} };
     return null;
   }
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
       const known = describeError(error);
-      if (known && !res.headersSent) return sendError(res, known.status, known.message);
+      if (known && !res.headersSent) return sendError(res, known.status, known.message, known.extra);
       console.error(error);
       if (!res.headersSent) sendError(res, 500, 'Internal error');
       else res.end();
@@ -455,10 +516,12 @@ export function createDashboard({ config: initialConfig, port, queryFn, setupToo
     // Ends every running agent, so no Claude process is left behind
     stopAll() {
       sessions?.stopAll();
+      actions.stopRunningActions();
     },
     // Stops every agent and the server
     close() {
       sessions?.stopAll();
+      actions.stopRunningActions();
       server.closeAllConnections?.();
       return new Promise((resolve) => server.close(resolve));
     },

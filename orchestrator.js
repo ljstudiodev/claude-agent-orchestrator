@@ -17,12 +17,15 @@ import * as gitlab from './gitlab-management.js';
 export const AGENTS_FOLDER = 'agents';
 export const LOGS_FOLDER = 'logs';
 
-// usage: true asks the caller to also show the CLI usage text
+// usage: true asks the caller to also show the CLI usage text.
+// code: a short name for the few cases a caller wants to tell apart without reading the message
+// ("not_merged": the PR/MR is still open, so nothing was deleted).
 export class OrchestratorError extends Error {
-  constructor(message, { usage = false } = {}) {
+  constructor(message, { usage = false, code = null } = {}) {
     super(message);
     this.name = 'OrchestratorError';
     this.usage = usage;
+    this.code = code;
   }
 }
 
@@ -356,6 +359,7 @@ export async function cleanAgent(
     if (!force) {
       throw new OrchestratorError(
         `The ${reviewName} has not been merged yet, so I will not delete anything. Use --force to delete anyway.`,
+        { code: 'not_merged' },
       );
     }
     if (!(await confirm(name))) throw new OrchestratorError('Wrong confirmation, cancelled.');

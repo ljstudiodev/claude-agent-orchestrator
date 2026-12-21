@@ -175,7 +175,9 @@ test('unknown agents, odd names and other paths are 404, and other methods are r
   }
   assert.equal((await post('/api/agents/nope/start', { task: 'x' })).status, 404);
   assert.equal((await call('DELETE', '/api/agents/demo/stop', { headers: authed() })).status, 405);
-  assert.equal((await call('POST', '/api/agents', { body: {}, headers: authed({ Origin: origin }) })).status, 405);
+  // POST /api/agents creates an agent now: without a name it is a bad request, not a missing route
+  assert.equal((await call('POST', '/api/agents', { body: {}, headers: authed({ Origin: origin }) })).status, 400);
+  assert.equal((await call('PUT', '/api/agents', { body: {}, headers: authed({ Origin: origin }) })).status, 405);
 });
 
 // ---------- talking to an agent ----------
