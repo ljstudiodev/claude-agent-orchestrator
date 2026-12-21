@@ -18,7 +18,7 @@ export const es = {
     },
     footer: { setup: 'Configuración inicial' },
     actions: {
-      newAgent: '+ Nuevo agente',
+      newAgent: 'Nuevo agente',
       openPr: (reviewName) => `Abrir ${reviewName}`,
       clean: 'Limpiar',
       cleanRunning: 'Detén primero al agente',

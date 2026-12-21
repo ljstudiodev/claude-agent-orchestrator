@@ -25,7 +25,7 @@ let configuring = false;
 let refreshTimer = null;
 
 mountLanguageSelect(document.getElementById('language'), () => TEXT.page.language);
-newAgentButton.textContent = TEXT.actions.newAgent;
+newAgentButton.title = newAgentButton.ariaLabel = TEXT.actions.newAgent;
 
 const agentActions = createAgentActions({
   postJson,
@@ -46,7 +46,7 @@ newAgentButton.addEventListener('click', () => agentActions.newAgentDialog());
 const panel = createPanel({ agentActions, refresh });
 
 function applyLanguage() {
-  newAgentButton.textContent = TEXT.actions.newAgent;
+  newAgentButton.title = newAgentButton.ariaLabel = TEXT.actions.newAgent;
   labelTabs();
   if (configuring) {
     document.getElementById('footer-state').textContent = TEXT.footer.setup;

@@ -19,7 +19,7 @@ export const TEXT = localize('app', {
   },
   footer: { setup: 'First-time setup' },
   actions: {
-    newAgent: '+ New agent',
+    newAgent: 'New agent',
     openPr: (reviewName) => `Open ${reviewName}`,
     clean: 'Clean up',
     cleanRunning: 'Stop the agent first',
