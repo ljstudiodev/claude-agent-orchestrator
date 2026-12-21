@@ -3,52 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { AgentSession } from '../agent-session.js';
+import { fakeQuery } from '../support/fake-query.js';
 
 const FOLDER = join(tmpdir(), 'agent-session-test-folder');
-
-// A fake of the SDK's query(): "handler" runs once per user message it receives and can
-// emit SDK-shaped messages or call options.canUseTool, like the real Claude Code would.
-function fakeQuery(handler) {
-  const calls = { interrupted: 0, closed: 0, options: null, prompts: [] };
-
-  const queryFn = ({ prompt, options }) => {
-    calls.options = options;
-    const queue = [];
-    let wake = null;
-    let done = false;
-    const emit = (message) => {
-      queue.push(message);
-      wake?.();
-    };
-
-    (async () => {
-      for await (const message of prompt) {
-        calls.prompts.push(message.message.content);
-        await handler({ text: message.message.content, options, emit, calls });
-      }
-    })();
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        while (true) {
-          if (queue.length) yield queue.shift();
-          else if (done) return;
-          else await new Promise((resolve) => (wake = resolve));
-        }
-      },
-      interrupt: async () => {
-        calls.interrupted += 1;
-      },
-      close: () => {
-        calls.closed += 1;
-        done = true;
-        wake?.();
-      },
-    };
-  };
-
-  return { queryFn, calls };
-}
 
 const init = { type: 'system', subtype: 'init', session_id: 's1', model: 'test-model', apiKeySource: 'none' };
 const assistant = (...content) => ({ type: 'assistant', message: { content }, parent_tool_use_id: null });

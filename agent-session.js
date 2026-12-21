@@ -41,6 +41,14 @@ function resultText(content) {
   return '';
 }
 
+// An expected problem (agent not running, empty message...) with a message fit for the user
+export class SessionError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SessionError';
+  }
+}
+
 export class AgentSession extends EventEmitter {
   #options;
   #queryFn;
@@ -102,7 +110,7 @@ export class AgentSession extends EventEmitter {
 
   // prompt is what is sent to Claude; display is what the person sees as their first message
   start({ prompt, display = prompt }) {
-    if (this.state !== 'idle') throw new Error(`${this.name}: the agent was already started`);
+    if (this.state !== 'idle') throw new SessionError(`${this.name}: the agent was already started`);
     this.#setState('working');
     this.#record({ type: 'user', text: display });
     this.#push(prompt);
@@ -111,8 +119,8 @@ export class AgentSession extends EventEmitter {
 
   send(text) {
     const message = String(text ?? '').trim();
-    if (!message) throw new Error('The message is empty.');
-    if (!this.isActive) throw new Error(`${this.name}: the agent is not running`);
+    if (!message) throw new SessionError('The message is empty.');
+    if (!this.isActive) throw new SessionError(`${this.name}: the agent is not running`);
     this.#record({ type: 'user', text: message });
     if (this.#pending.size === 0) this.#setState('working');
     this.#push(message);
@@ -167,8 +175,10 @@ export class AgentSession extends EventEmitter {
   // Turns one SDK message into zero or more UI events
   #handle(message) {
     if (message.type === 'system' && message.subtype === 'init') {
+      // The SDK sends an init for every turn; the person only needs to see it once
+      const firstTime = this.sessionId === null;
       this.sessionId = message.session_id ?? null;
-      this.#record({ type: 'session', model: message.model, auth: message.apiKeySource, sessionId: this.sessionId });
+      if (firstTime) this.#record({ type: 'session', model: message.model, auth: message.apiKeySource, sessionId: this.sessionId });
       return;
     }
 
@@ -297,7 +307,7 @@ export function createSessionManager({ config, queryFn }) {
     start(name, task) {
       orchestrator.requireAgentFolder(name);
       const existing = sessions.get(name);
-      if (existing?.isActive) throw new orchestrator.OrchestratorError(`${name}: the agent is already running`);
+      if (existing?.isActive) throw new SessionError(`${name}: the agent is already running`);
 
       // Same log and hooks as the terminal flow, so the log keeps working for both
       const logFile = orchestrator.startLog(name, task);

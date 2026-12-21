@@ -1,0 +1,383 @@
+// The dashboard's HTTP side: pages, the read API, the live log and chat streams, and the
+// actions (start an agent, send a message, answer a permission, stop).
+// createDashboard() only builds the server; server.js listens and prints the banner.
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { statSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SessionError, createSessionManager } from './agent-session.js';
+import * as orchestrator from './orchestrator.js';
+
+const HOST = '127.0.0.1'; // only this computer can reach the dashboard
+const PUBLIC_FOLDER = fileURLToPath(new URL('./public/', import.meta.url));
+const TAIL_BYTES = 64 * 1024; // how much of the end of the log the page receives when a tab opens
+const POLL_MS = 500;
+const HEARTBEAT_MS = 15000;
+const REVIEW_CACHE_MS = 30000;
+const WORKING_WINDOW_MS = 5 * 60 * 1000; // with no signal for this long, it stops counting as "working"
+const MAX_BODY_BYTES = 256 * 1024;
+const MAX_TEXT_CHARS = 20000; // longest task or message accepted
+const COOKIE_NAME = 'orchestrator_session';
+
+const CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+};
+
+// Only these files are served from public/: no building a path from the URL
+const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
+
+const SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+};
+
+// A problem with the request itself, answered with this status and message
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function createDashboard({ config, port, queryFn }) {
+  const sessions = createSessionManager({ config, queryFn });
+
+  // ---------- security ----------
+  //
+  // Anyone who can make this server do something can make an agent run commands on this
+  // computer, so every request is checked:
+  //  - Host must be the name the dashboard is reached by (blocks "DNS rebinding": a site
+  //    pointing its own domain at 127.0.0.1).
+  //  - /api needs the session cookie. It is random for each run of the server, only handed
+  //    out with the page itself, and SameSite=Strict, so other sites cannot use it.
+  //  - Actions (POST) also need an Origin from the dashboard itself and a JSON body.
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const allowedOrigins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
+  const sessionToken = randomBytes(32).toString('hex');
+
+  function hasValidCookie(req) {
+    const header = req.headers.cookie ?? '';
+    const value = header
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${COOKIE_NAME}=`))
+      ?.slice(COOKIE_NAME.length + 1);
+    if (!value || value.length !== sessionToken.length) return false;
+    return timingSafeEqual(Buffer.from(value), Buffer.from(sessionToken));
+  }
+
+  // ---------- responses ----------
+
+  function sendJson(res, status, body, extraHeaders = {}) {
+    res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders });
+    res.end(JSON.stringify(body));
+  }
+
+  function sendError(res, status, message) {
+    sendJson(res, status, { error: message });
+  }
+
+  async function sendStatic(res, pathname) {
+    const file = STATIC_FILES[pathname];
+    if (!file) return sendError(res, 404, 'Not found');
+    try {
+      const content = await readFile(join(PUBLIC_FOLDER, file));
+      const headers = { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES[extname(file)] };
+      // The session cookie travels with the page and nothing else
+      if (file === 'index.html') headers['Set-Cookie'] = `${COOKIE_NAME}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/`;
+      res.writeHead(200, headers);
+      res.end(content);
+    } catch {
+      sendError(res, 500, `Could not read public/${file}`);
+    }
+  }
+
+  async function readJson(req) {
+    if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
+      throw new RequestError(415, 'Send JSON (Content-Type: application/json)');
+    }
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) throw new RequestError(413, 'The request is too large');
+      chunks.push(chunk);
+    }
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new Error('not an object');
+      return body;
+    } catch {
+      throw new RequestError(400, 'The body is not valid JSON');
+    }
+  }
+
+  function textField(body, field) {
+    const value = body[field];
+    if (typeof value !== 'string' || !value.trim()) throw new RequestError(400, `"${field}" is required`);
+    if (value.length > MAX_TEXT_CHARS) throw new RequestError(400, `"${field}" is too long`);
+    return value.trim();
+  }
+
+  // ---------- read API ----------
+
+  // "working": the last signal was a prompt or a tool, and it is recent.
+  // "waiting": the agent finished its response and is waiting for you.
+  function deriveLogState({ lastEvent, lastActivity }) {
+    if (!lastEvent) return 'idle';
+    if (lastEvent === 'STOP') return 'waiting';
+    const recent = Date.now() - new Date(lastActivity).getTime() < WORKING_WINDOW_MS;
+    return recent ? 'working' : 'idle';
+  }
+
+  // An agent run from the dashboard reports its own state; one run from the terminal is read from its log
+  function chatToDotState(chatState) {
+    if (chatState === 'working') return 'working';
+    if (chatState === 'needs_permission' || chatState === 'waiting') return 'waiting';
+    return 'idle';
+  }
+
+  async function listAgents() {
+    const names = orchestrator.listAgentNames();
+    return Promise.all(
+      names.map(async (name) => {
+        const info = orchestrator.logInfo(name);
+        const session = sessions.get(name);
+        return {
+          ...(await orchestrator.agentStatus(config, name)),
+          ...info,
+          chat: session ? { state: session.state } : null,
+          state: session ? chatToDotState(session.state) : deriveLogState(info),
+        };
+      }),
+    );
+  }
+
+  // The PR/MR state comes from a call to gh/glab (network), so it is cached for a while
+  const reviewCache = new Map();
+
+  function agentReview(name) {
+    const cached = reviewCache.get(name);
+    if (cached && Date.now() - cached.at < REVIEW_CACHE_MS) return cached.value;
+
+    const folder = orchestrator.agentFolder(name);
+    const branch = orchestrator.branchName(config, name);
+    let value;
+    try {
+      value = { name: config.provider.reviewName, state: orchestrator.reviewState(config, folder, branch) };
+    } catch (error) {
+      value = { name: config.provider.reviewName, state: null, error: error.message };
+    }
+    reviewCache.set(name, { at: Date.now(), value });
+    return value;
+  }
+
+  // ---------- streams (Server-Sent Events) ----------
+
+  function openStream(res) {
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      Connection: 'keep-alive',
+    });
+    return (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+
+  // The hook log of an agent, followed live
+  function streamLog(req, res, name) {
+    const file = orchestrator.logPath(name);
+    const send = openStream(res);
+    const sizeOf = () => {
+      try {
+        return statSync(file).size;
+      } catch {
+        return 0;
+      }
+    };
+
+    // Reads from "from" up to the last complete line. Returns the text and the new position,
+    // so a line that is still being written never arrives cut in half.
+    const readCompleteLines = (from, to) => {
+      const buffer = orchestrator.readFileRange(file, from, to);
+      const lastNewline = buffer.lastIndexOf(0x0a);
+      if (lastNewline === -1) return { text: '', position: from };
+      return { text: buffer.subarray(0, lastNewline + 1).toString('utf8'), position: from + lastNewline + 1 };
+    };
+
+    // First send: the end of the log, starting at a whole line
+    const size = sizeOf();
+    let start = Math.max(0, size - TAIL_BYTES);
+    if (start > 0) {
+      const chunk = orchestrator.readFileRange(file, start, size);
+      const firstNewline = chunk.indexOf(0x0a);
+      start = firstNewline === -1 ? size : start + firstNewline + 1;
+    }
+    const initial = readCompleteLines(start, size);
+    let position = initial.position;
+    send('init', initial.text);
+
+    // Follows the file. Polling, because fs.watch is unreliable on Windows.
+    const poll = setInterval(() => {
+      try {
+        const current = sizeOf();
+        if (current < position) {
+          // The log was deleted or recreated: start over from zero
+          position = 0;
+          send('reset', '');
+        }
+        if (current > position) {
+          const next = readCompleteLines(position, current);
+          if (next.text) send('append', next.text);
+          position = next.position;
+        }
+      } catch {
+        // file in use at the moment of reading: try again on the next cycle
+      }
+    }, POLL_MS);
+
+    // SSE comment, only so the connection is not considered idle
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+
+    req.on('close', () => {
+      clearInterval(poll);
+      clearInterval(heartbeat);
+    });
+  }
+
+  // The conversation of an agent started from the dashboard: what happened so far, then live
+  function streamChat(req, res, session) {
+    const send = openStream(res);
+    send('init', session.snapshot());
+
+    const onEvent = (event) => send('event', event);
+    const onState = (state) => send('state', state);
+    session.on('event', onEvent);
+    session.on('state', onState);
+
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      session.off('event', onEvent);
+      session.off('state', onState);
+    });
+  }
+
+  // ---------- actions ----------
+
+  async function runAction(action, name, body) {
+    if (action === 'start') {
+      const session = sessions.start(name, textField(body, 'task'));
+      return { state: session.state };
+    }
+
+    const session = sessions.get(name);
+    if (!session) throw new RequestError(404, `${name}: the agent was not started from the dashboard`);
+
+    switch (action) {
+      case 'message':
+        session.send(textField(body, 'text'));
+        return { state: session.state };
+      case 'permission': {
+        const decision = body.decision;
+        if (decision !== 'allow' && decision !== 'deny') throw new RequestError(400, '"decision" must be "allow" or "deny"');
+        const message = typeof body.message === 'string' ? body.message.slice(0, 500) : undefined;
+        if (!session.resolvePermission(textField(body, 'permissionId'), decision, message)) {
+          throw new RequestError(409, 'That request was already answered or no longer exists');
+        }
+        return { state: session.state };
+      }
+      case 'interrupt':
+        await session.interrupt();
+        return { state: session.state };
+      case 'stop':
+        session.stop();
+        return { state: session.state };
+      default:
+        throw new RequestError(404, 'Not found');
+    }
+  }
+
+  // ---------- routes ----------
+
+  const AGENT_ROUTE = /^\/api\/agents\/([^/]+)\/([a-z]+)$/;
+  const GET_ROUTES = new Set(['review', 'log', 'chat']);
+  const POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop']);
+
+  async function handle(req, res) {
+    if (!allowedHosts.has(req.headers.host)) return sendError(res, 403, 'Host not allowed');
+    if (!['GET', 'HEAD', 'POST'].includes(req.method)) return sendError(res, 405, 'Method not allowed');
+
+    const { pathname } = new URL(req.url, `http://${HOST}:${port}`);
+
+    if (!pathname.startsWith('/api/')) {
+      if (req.method === 'POST') return sendError(res, 405, 'Method not allowed');
+      return sendStatic(res, pathname);
+    }
+
+    if (!hasValidCookie(req)) return sendError(res, 401, 'Open the dashboard page first');
+
+    if (pathname === '/api/agents') {
+      if (req.method === 'POST') return sendError(res, 405, 'Method not allowed');
+      return sendJson(res, 200, { agents: await listAgents(), reviewName: config.provider.reviewName });
+    }
+
+    const route = pathname.match(AGENT_ROUTE);
+    if (!route) return sendError(res, 404, 'Not found');
+    const name = decodeURIComponent(route[1]);
+    const action = route[2];
+
+    // Validate the name and check the agent exists before touching any file
+    if (!orchestrator.isValidName(name) || !orchestrator.listAgentNames().includes(name)) {
+      return sendError(res, 404, 'Agent not found');
+    }
+
+    if (req.method === 'POST') {
+      if (!POST_ROUTES.has(action)) return sendError(res, 404, 'Not found');
+      if (!allowedOrigins.has(req.headers.origin)) return sendError(res, 403, 'Origin not allowed');
+      return sendJson(res, 200, await runAction(action, name, await readJson(req)));
+    }
+
+    if (!GET_ROUTES.has(action)) return sendError(res, 404, 'Not found');
+    if (action === 'review') return sendJson(res, 200, agentReview(name));
+    if (action === 'log') return streamLog(req, res, name);
+
+    const session = sessions.get(name);
+    if (!session) return sendError(res, 404, `${name}: the agent was not started from the dashboard`);
+    return streamChat(req, res, session);
+  }
+
+  function describeError(error) {
+    if (error instanceof RequestError) return { status: error.status, message: error.message };
+    if (error instanceof orchestrator.OrchestratorError) return { status: 400, message: error.message };
+    if (error instanceof SessionError) return { status: 409, message: error.message };
+    return null;
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((error) => {
+      const known = describeError(error);
+      if (known && !res.headersSent) return sendError(res, known.status, known.message);
+      console.error(error);
+      if (!res.headersSent) sendError(res, 500, 'Internal error');
+      else res.end();
+    });
+  });
+
+  return {
+    server,
+    sessions,
+    // Stops every agent and the server
+    close() {
+      sessions.stopAll();
+      server.closeAllConnections?.();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
