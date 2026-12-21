@@ -26,7 +26,7 @@ const TEXT = {
     hint: 'Each agent works on one task, in its own copy of the repository.',
     create: 'New agent',
   },
-  footer: { local: 'Runs on your machine' },
+  footer: { setup: 'First-time setup' },
   actions: {
     newAgent: '+ New agent',
     openPr: (reviewName) => `Open ${reviewName}`,
@@ -101,8 +101,7 @@ const tabsEl = document.getElementById('tabs');
 const panelEl = document.getElementById('panel');
 const summaryEl = document.getElementById('summary');
 const tabbarEl = document.getElementById('tabbar');
-// Where this is running: the dashboard only listens on this machine
-document.getElementById('footer-host').textContent = `${TEXT.footer.local} · ${location.host}`;
+const footerEl = document.getElementById('footer');
 
 let agents = [];
 let reviewName = 'PR';
@@ -773,6 +772,9 @@ async function start() {
 
   if (setup.needed) {
     tabbarEl.hidden = true;
+    // The footer exists only while configuring; once agents are being worked on it is gone
+    document.getElementById('footer-host').textContent = `${TEXT.footer.setup} · ${location.host}`;
+    footerEl.hidden = false;
     summaryEl.textContent = TEXT.summary.setup;
     return renderSetup({ root: panelEl, el, getJson, postJson, defaults: setup.defaults });
   }

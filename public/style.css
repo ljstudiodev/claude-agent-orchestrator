@@ -218,7 +218,11 @@ button { font: inherit; }
 
 /* ---------- footer ---------- */
 
+/* Only shown on the first-run setup, and then it stays in view while the form scrolls */
 .footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -229,6 +233,7 @@ button { font: inherit; }
   color: var(--faint);
   font-size: var(--t-xs);
 }
+.footer[hidden] { display: none; }
 .footer-note { text-align: right; }
 .footer-brand { font-weight: var(--w-strong); letter-spacing: .08em; text-transform: uppercase; }
 @media (max-width: 640px) { .footer { padding: var(--s3) var(--s4); } }
