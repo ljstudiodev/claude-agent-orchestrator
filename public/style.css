@@ -36,6 +36,7 @@
   --brand-lo: hsl(218 80% 15%);
   --on-brand: #ffffff;
   --accent: hsl(218 82% 72%); /* the brand as text, focus and highlights on a dark page */
+  --logo-star: hsl(218 68% 48%); /* the logo's star on a dark page: the brand hue, bright enough to see */
 
   /* status: lighter, softer tones on dark */
   --working: hsl(146 52% 62%);
@@ -117,6 +118,7 @@
     --brand-hi: hsl(218 60% 31%);
     --brand-lo: hsl(218 80% 15%);
     --accent: #0c2958;
+    --logo-star: #0c2958;
 
     --working: hsl(146 58% 28%);
     --waiting: hsl(34 92% 29%);
@@ -200,22 +202,12 @@ button { font: inherit; }
   text-indent: -999px;
   white-space: nowrap;
 }
-/* The star sits white on a navy tile, like an app icon. On its own and in a light blue it read as
-   an outlined hexagram, so it always gets the tile. */
+/* The real logo: the star as drawn, in the brand blue, with no tile around it. The brand navy is too dark
+   to see on the dark theme, so there it uses a brighter blue of the same hue. */
 .brand-mark {
   width: 34px;
   height: 34px;
-  border-radius: var(--r-md);
-  background: linear-gradient(180deg, var(--brand-hi), var(--brand) 70%);
-  box-shadow: inset 0 1px 0 rgb(var(--hi) / .18), var(--elev-2);
-  display: grid;
-  place-items: center;
-}
-.brand-mark::before {
-  content: "";
-  width: 20px;
-  height: 20px;
-  background: #fff;
+  background: var(--logo-star);
   -webkit-mask: url("/logo.png") center / contain no-repeat;
   mask: url("/logo.png") center / contain no-repeat;
 }
