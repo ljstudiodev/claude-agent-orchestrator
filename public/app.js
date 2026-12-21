@@ -2,6 +2,8 @@
 // The log content comes from the agent (it can be any text), so everything is inserted with
 // textContent, never as HTML.
 
+import { renderSetup } from '/setup.js';
+
 const REFRESH_MS = 4000;
 const REVIEW_REFRESH_MS = 30000;
 const MAX_LINES = 2000;
@@ -16,6 +18,7 @@ const TEXT = {
     working: 'working',
     waiting: 'waiting for you',
     offline: 'cannot reach the server',
+    setup: 'first-time setup',
   },
   empty: {
     title: 'No agents yet',
@@ -666,5 +669,23 @@ async function refresh() {
   }
 }
 
-refresh();
-setInterval(refresh, REFRESH_MS);
+// A first run has nothing to show yet: the setup comes first, and the page reloads once it is saved
+async function start() {
+  let setup = { needed: false };
+  try {
+    setup = await getJson('/api/setup');
+  } catch {
+    // an older server without a setup: carry on as usual
+  }
+
+  if (setup.needed) {
+    tabsEl.hidden = true;
+    summaryEl.textContent = TEXT.summary.setup;
+    return renderSetup({ root: panelEl, el, getJson, postJson, defaults: setup.defaults });
+  }
+
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+}
+
+start();
