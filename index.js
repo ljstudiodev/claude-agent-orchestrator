@@ -33,20 +33,20 @@ function runCreate(config, names) {
 
 async function runOpen(config, name, rest) {
   const agent = await orchestrator.resolveTask(name, rest);
+  // Before opening the log, so a missing Claude does not leave a dangling header in it
+  orchestrator.ensureClaudeAvailable(config);
   const logFile = orchestrator.startLog(agent.name, agent.label);
 
   console.log(`Log at ${logFile}. To follow it from another terminal:`);
   console.log(`  Get-Content ${logFile} -Wait -Tail 20\n`);
 
-  const result = spawnSync('claude', orchestrator.claudeArgs(config, agent, logFile), {
+  const result = spawnSync(config.claudeBin, orchestrator.claudeArgs(config, agent, logFile), {
     cwd: agent.folder,
     stdio: 'inherit',
   });
 
   if (result.error) {
-    throw new orchestrator.OrchestratorError(
-      `Could not open Claude: ${result.error.message}\nCheck that the "claude" command works in your terminal.`,
-    );
+    throw new orchestrator.OrchestratorError(`Could not open Claude: ${result.error.message}`);
   }
 
   console.log(`\nChat for ${agent.name} ended.`);

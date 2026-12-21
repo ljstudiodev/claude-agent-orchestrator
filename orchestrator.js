@@ -4,7 +4,7 @@
 //
 // Expected errors (invalid name, branch taken, PR not merged...) are thrown as
 // OrchestratorError, already carrying a message ready to show to the user.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,8 @@ export function loadConfig(env = process.env) {
     base: env.BRANCH_BASE || 'main',
     provider,
     providerName,
+    // Command used to start Claude Code. Set CLAUDE_BIN to a full path when "claude" is not on the PATH
+    claudeBin: env.CLAUDE_BIN || 'claude',
     // Folder of the work branches: <prefix>/<task>. Defaults to "feature"
     workPrefix: (env.BRANCH_WORK_PREFIX || 'feature').replace(/\/+$/, ''),
   };
@@ -207,6 +209,27 @@ export async function resolveTask(name, rest) {
     : { task: text, label: text };
 
   return { name, folder, task, label };
+}
+
+// Checks that the Claude command can be started, before anything else is created for the task.
+// Throws an OrchestratorError that explains how to fix it.
+export function ensureClaudeAvailable(config) {
+  const { error } = spawnSync(config.claudeBin, ['--version'], { stdio: 'ignore', timeout: 15000 });
+  if (!error) return;
+
+  if (error.code === 'ENOENT') {
+    throw new OrchestratorError(
+      `Could not find the Claude command ("${config.claudeBin}").\n` +
+        'Check that "claude --version" works in your terminal, or set CLAUDE_BIN in the .env file to the full path of the claude executable.',
+    );
+  }
+  if (error.code === 'EINVAL') {
+    throw new OrchestratorError(
+      `"${config.claudeBin}" is a .cmd or .bat script, which cannot be started directly.\n` +
+        'Set CLAUDE_BIN in the .env file to the path of claude.exe instead.',
+    );
+  }
+  throw new OrchestratorError(`Could not run "${config.claudeBin}": ${error.message}`);
 }
 
 // Arguments to start "claude" in the agent's folder, with logging on
