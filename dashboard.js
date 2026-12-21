@@ -468,7 +468,7 @@ export function createDashboard({
         return { state: session.state };
       case 'permission': {
         const decision = body.decision;
-        if (decision !== 'allow' && decision !== 'deny') throw new RequestError(400, '"decision" must be "allow" or "deny"');
+        if (!['allow', 'allow_always', 'deny'].includes(decision)) throw new RequestError(400, '"decision" must be "allow", "allow_always" or "deny"');
         const message = typeof body.message === 'string' ? body.message.slice(0, 500) : undefined;
         if (!session.resolvePermission(textField(body, 'permissionId'), decision, message)) {
           throw new RequestError(409, 'That request was already answered or no longer exists');

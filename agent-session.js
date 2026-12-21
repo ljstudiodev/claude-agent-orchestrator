@@ -61,6 +61,7 @@ export class AgentSession extends EventEmitter {
   #nextEventId = 1;
   #nextPermissionId = 1;
   #autoAllow;
+  #alwaysAllowed = new Set(); // tools the person allowed for the rest of this conversation
 
   /**
    * @param {object} options
@@ -72,6 +73,7 @@ export class AgentSession extends EventEmitter {
    * @param {Function} [options.queryFn]  replaces the SDK's query(), for tests
    * @param {object} [options.queryOptions]  more SDK options (system prompt, tools, MCP servers...)
    * @param {Function} [options.autoAllow]   (toolName, input) => true to run a tool without asking; the default allows reading inside the folder
+   * @param {boolean} [options.allowAlways]  lets a person allow a tool for the rest of this conversation
    * @param {Function} [options.describeTool] (toolName, input) => { tool, summary } to word a permission card
    */
   constructor(options) {
@@ -248,7 +250,7 @@ export class AgentSession extends EventEmitter {
 
   // Called by the SDK before it runs a tool that is not already allowed
   #decide(toolName, input, { signal } = {}) {
-    if (this.#autoAllow(toolName, input)) return Promise.resolve({ behavior: 'allow' });
+    if (this.#alwaysAllowed.has(toolName) || this.#autoAllow(toolName, input)) return Promise.resolve({ behavior: 'allow' });
 
     const described = this.#options.describeTool?.(toolName, input);
 
@@ -259,28 +261,40 @@ export class AgentSession extends EventEmitter {
       tool: described?.tool ?? toolName,
       summary: described?.summary ?? summarizeInput(toolName, input),
       detail: describeInput(input),
+      canAlwaysAllow: Boolean(this.#options.allowAlways),
       status: 'pending',
     });
     this.#setState('needs_permission');
 
     return new Promise((resolveDecision) => {
-      const finish = (decision, message) => {
+      const finish = (decision, message, always = false) => {
         if (!this.#pending.delete(id)) return;
         event.status = decision === 'allow' ? 'allowed' : 'denied';
-        this.emit('event', { id: event.id, type: 'permission_resolved', permissionId: id, status: event.status });
+        if (always) event.always = true;
+        this.emit('event', { id: event.id, type: 'permission_resolved', permissionId: id, status: event.status, always });
         if (this.#pending.size === 0 && this.isActive) this.#setState('working');
         resolveDecision(decision === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message });
       };
-      this.#pending.set(id, { finish });
+      this.#pending.set(id, { finish, toolName });
       signal?.addEventListener('abort', () => finish('deny', 'The request was cancelled.'), { once: true });
     });
   }
 
-  // decision: 'allow' | 'deny'. Returns false if there is no such pending request.
+  // decision: 'allow' | 'allow_always' | 'deny'. "Always" lasts until this conversation ends and also
+  // answers the requests for the same tool that are waiting. Returns false if there is no such request.
   resolvePermission(permissionId, decision, message = 'The user denied this action.') {
     const entry = this.#pending.get(permissionId);
     if (!entry) return false;
-    entry.finish(decision === 'allow' ? 'allow' : 'deny', message);
+
+    if (decision === 'allow_always' && this.#options.allowAlways) {
+      this.#alwaysAllowed.add(entry.toolName);
+      for (const waiting of [...this.#pending.values()]) {
+        if (waiting.toolName === entry.toolName) waiting.finish('allow', undefined, true);
+      }
+      return true;
+    }
+
+    entry.finish(decision === 'allow' || decision === 'allow_always' ? 'allow' : 'deny', message);
     return true;
   }
 

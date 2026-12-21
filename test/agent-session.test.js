@@ -237,3 +237,50 @@ test('without hook settings no delivery option is sent', async () => {
   assert.equal('settingsDelivery' in calls.options, false);
   session.stop();
 });
+
+test('"always allow" lasts for the conversation, for that tool only, and answers the ones already waiting', async () => {
+  const decisions = [];
+  const { queryFn } = fakeQuery(async ({ options, emit }) => {
+    const first = options.canUseTool('Create', { name: 'a' });
+    const second = options.canUseTool('Create', { name: 'b' });
+    decisions.push(first, second);
+    await first;
+    decisions.push(await options.canUseTool('Create', { name: 'c' }));
+    decisions.push(options.canUseTool('Delete', { name: 'd' }));
+    emit(result);
+  });
+  const session = new AgentSession({ name: 'a', folder: FOLDER, queryFn, allowAlways: true });
+
+  session.start({ prompt: 'p' });
+  await waitFor(() => session.events.filter((e) => e.type === 'permission').length === 2, 'two cards');
+  const [card, other] = session.events.filter((e) => e.type === 'permission');
+  assert.equal(card.canAlwaysAllow, true);
+
+  assert.equal(session.resolvePermission(card.permissionId, 'allow_always'), true);
+  await waitFor(() => session.events.filter((e) => e.type === 'permission').length === 3, 'the Delete card');
+
+  assert.equal(card.status, 'allowed');
+  assert.equal(card.always, true);
+  assert.equal(other.status, 'allowed', 'the same tool that was already waiting is answered too');
+  assert.equal(session.events.filter((e) => e.tool === 'Create').length, 2, 'the third Create did not ask');
+  assert.equal(session.events.filter((e) => e.type === 'permission').at(-1).tool, 'Delete', 'another tool still asks');
+  session.stop();
+});
+
+test('without the option, "always allow" is a plain allow and nothing is remembered', async () => {
+  const { queryFn } = fakeQuery(async ({ options, emit }) => {
+    await options.canUseTool('Create', {});
+    options.canUseTool('Create', {});
+    emit(result);
+  });
+  const session = new AgentSession({ name: 'a', folder: FOLDER, queryFn });
+
+  session.start({ prompt: 'p' });
+  await waitFor(() => session.events.some((e) => e.type === 'permission'));
+  const card = session.events.find((e) => e.type === 'permission');
+  assert.equal(card.canAlwaysAllow, false);
+  session.resolvePermission(card.permissionId, 'allow_always');
+  await waitFor(() => session.events.filter((e) => e.type === 'permission').length === 2, 'asks again');
+  assert.equal(card.always, undefined);
+  session.stop();
+});

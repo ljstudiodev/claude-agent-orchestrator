@@ -138,12 +138,13 @@ test('the master runs with no built-in tools, its own tool server, and asks befo
   const card = session.events.find((event) => event.type === 'permission');
   assert.equal(card.tool, 'create_agent');
   assert.equal(card.summary, 'Create the agent demo and start it');
+  assert.equal(card.canAlwaysAllow, true, 'the person can allow it for the rest of the conversation');
   assert.deepEqual(calls.firstDecision, { behavior: 'allow' });
 
   assert.deepEqual(calls.options.tools, []);
   assert.deepEqual(calls.options.settingSources, []);
   assert.deepEqual(Object.keys(calls.options.mcpServers), ['regent']);
-  assert.match(calls.options.systemPrompt, /master agent/);
+  assert.match(calls.options.systemPrompt, /main agent/);
 
   session.resolvePermission(card.permissionId, 'deny');
   assert.equal((await calls.writeDecision).behavior, 'deny');
@@ -200,4 +201,5 @@ test('the master routes keep the checks the others have', async () => {
   assert.equal(noOrigin.status, 403);
   assert.equal((await app.post('/api/agents/master/pr', {})).status, 404, 'only conversation actions exist for the master');
   assert.equal((await app.post('/api/agents/master/permission', { decision: 'maybe', permissionId: 'p1' })).status, 400);
+  assert.equal((await app.post('/api/agents/master/permission', { decision: 'allow_always', permissionId: 'p1' })).status, 409, 'a known decision for a request that does not exist');
 });

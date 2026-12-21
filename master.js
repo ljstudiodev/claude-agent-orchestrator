@@ -1,4 +1,4 @@
-// The master agent: a conversation that manages the other agents for the person. It has no file
+// The main agent (called "master" in the code): a conversation that manages the other agents for the person. It has no file
 // or shell access of its own; its only tools are the operations below, which are the same ones
 // the dashboard offers. Anything that changes something waits for the person's approval.
 //
@@ -106,7 +106,7 @@ export function masterTools(ops) {
 
 export function masterPrompt(config) {
   return [
-    'You are the master agent of Regent, a tool that runs one Claude Code agent per task.',
+    'You are the main agent of Regent, a tool that runs one Claude Code agent per task.',
     `Each agent has its own clone of the repository, a branch named ${config.workPrefix}/<name> and, when it is done, a ${config.provider.reviewName} into ${config.base}.`,
     'You manage those agents for the person you are talking to: you create them, brief them, follow their work, answer their questions and open their reviews.',
     '',
@@ -147,6 +147,7 @@ export function createMaster({ config, ops, queryFn, claudeBin }) {
       folder: process.cwd(),
       claudeBin,
       queryFn,
+      allowAlways: true,
       autoAllow: (toolName) => byFullName.get(toolName)?.readOnly === true,
       describeTool: (toolName, input) => {
         const entry = byFullName.get(toolName);

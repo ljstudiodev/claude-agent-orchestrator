@@ -21,11 +21,11 @@ function bubble(role, text) {
   return message;
 }
 
-function markPermission(chat, permissionId, status) {
+function markPermission(chat, permissionId, status, always = false) {
   const card = chat.cards.get(permissionId);
   if (!card) return;
   card.classList.add(status);
-  const result = el('div', `permission-result ${status}`, status === 'allowed' ? TEXT.chat.allowed : TEXT.chat.denied);
+  const result = el('div', `permission-result ${status}`, status === 'denied' ? TEXT.chat.denied : always ? TEXT.chat.alwaysAllowed : TEXT.chat.allowed);
   card.querySelector('.permission-buttons')?.replaceWith(result);
 }
 
@@ -53,11 +53,19 @@ function buildPermissionCard(chat, event) {
   allow.addEventListener('click', () => sendAction('permission', { permissionId: event.permissionId, decision: 'allow' }));
   deny.addEventListener('click', () => sendAction('permission', { permissionId: event.permissionId, decision: 'deny' }));
   const buttons = el('div', 'permission-buttons');
-  buttons.append(allow, deny);
+  buttons.append(allow);
+  if (event.canAlwaysAllow) {
+    const always = el('button', 'btn', TEXT.chat.alwaysAllow);
+    always.type = 'button';
+    always.title = TEXT.chat.alwaysAllowHint;
+    always.addEventListener('click', () => sendAction('permission', { permissionId: event.permissionId, decision: 'allow_always' }));
+    buttons.append(always);
+  }
+  buttons.append(deny);
 
   card.append(title, summary, more, buttons);
   chat.cards.set(event.permissionId, card);
-  if (event.status !== 'pending') markPermission(chat, event.permissionId, event.status);
+  if (event.status !== 'pending') markPermission(chat, event.permissionId, event.status, event.always);
   return card;
 }
 
@@ -90,7 +98,7 @@ function renderEvent(chat, event) {
     case 'permission':
       return addItem(chat, buildPermissionCard(chat, event));
     case 'permission_resolved':
-      return markPermission(chat, event.permissionId, event.status);
+      return markPermission(chat, event.permissionId, event.status, event.always);
     case 'session':
       return addItem(chat, el('div', 'note', TEXT.chat.session(event.model, event.auth)));
     case 'result':
