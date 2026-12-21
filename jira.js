@@ -1,33 +1,33 @@
-// Busca uma tarefa do Jira Cloud pela URL e devolve titulo e descricao em texto.
-// So usa o fetch nativo do Node (sem dependencias).
+// Fetches an issue from Jira Cloud by URL and returns its title and description as text.
+// Only uses Node's native fetch (no dependencies).
 
 const KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/i;
 
-// Aceita https://<empresa>.atlassian.net/browse/PROJ-123
-// ou links de quadro com ?selectedIssue=PROJ-123
+// Accepts https://<company>.atlassian.net/browse/PROJ-123
+// or board links with ?selectedIssue=PROJ-123
 export function parseIssueUrl(rawUrl) {
   let url;
   try {
     url = new URL(rawUrl);
   } catch {
-    throw new Error(`URL invalida: ${rawUrl}`);
+    throw new Error(`Invalid URL: ${rawUrl}`);
   }
 
-  // O token vai junto na requisicao, entao so aceitamos o dominio do Jira Cloud
+  // The token goes along with the request, so we only accept the Jira Cloud domain
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.atlassian.net')) {
-    throw new Error('A URL precisa ser https e terminar em .atlassian.net (Jira Cloud)');
+    throw new Error('The URL must be https and end in .atlassian.net (Jira Cloud)');
   }
 
   const fromPath = url.pathname.match(/\/browse\/([^/]+)/)?.[1];
   const key = (fromPath ?? url.searchParams.get('selectedIssue') ?? '').toUpperCase();
   if (!KEY_PATTERN.test(key)) {
-    throw new Error('Nao achei a chave da tarefa na URL (esperado .../browse/PROJ-123)');
+    throw new Error('Could not find the issue key in the URL (expected .../browse/PROJ-123)');
   }
 
   return { origin: url.origin, key };
 }
 
-// ---------- descricao: o Jira Cloud devolve em ADF (JSON em arvore) ----------
+// ---------- description: Jira Cloud returns it as ADF (a JSON tree) ----------
 
 function children(node) {
   return (node.content ?? []).map(adfToText).join('');
@@ -63,15 +63,15 @@ export function adfToText(node) {
       return node.attrs?.url ?? '';
     case 'mediaSingle':
     case 'mediaGroup':
-      return '[anexo]\n\n';
+      return '[attachment]\n\n';
     default:
       return children(node);
   }
 }
 
-// ---------- busca na API ----------
+// ---------- API request ----------
 
-// Nome e e-mail da conta dona do token (so para mensagens de erro)
+// Name and e-mail of the account that owns the token (only for error messages)
 async function whoAmI(origin, auth) {
   try {
     const response = await fetch(`${origin}/rest/api/3/myself`, {
@@ -79,11 +79,11 @@ async function whoAmI(origin, auth) {
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) return `desconhecida (o Jira respondeu ${response.status} ao pedir a conta)`;
+    if (!response.ok) return `unknown (Jira answered ${response.status} when asked for the account)`;
     const me = await response.json();
-    return `"${me.displayName}" <${me.emailAddress ?? 'e-mail oculto'}>`;
+    return `"${me.displayName}" <${me.emailAddress ?? 'e-mail hidden'}>`;
   } catch {
-    return 'desconhecida';
+    return 'unknown';
   }
 }
 
@@ -92,7 +92,7 @@ export async function fetchIssue(rawUrl) {
   const { JIRA_EMAIL, JIRA_TOKEN } = process.env;
 
   if (!JIRA_EMAIL || !JIRA_TOKEN) {
-    throw new Error('Defina JIRA_EMAIL e JIRA_TOKEN no .env para usar --jira');
+    throw new Error('Set JIRA_EMAIL and JIRA_TOKEN in the .env file to use --jira');
   }
 
   const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_TOKEN}`).toString('base64');
@@ -102,28 +102,28 @@ export async function fetchIssue(rawUrl) {
   try {
     response = await fetch(apiUrl, {
       headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
-      redirect: 'error', // nunca manda as credenciais para outro endereco
+      redirect: 'error', // never sends the credentials to another address
       signal: AbortSignal.timeout(15000),
     });
   } catch (error) {
-    throw new Error(`Nao consegui falar com o Jira: ${error.message}`);
+    throw new Error(`Could not reach Jira: ${error.message}`);
   }
 
-  if (response.status === 401) throw new Error('Jira recusou o login: confira JIRA_EMAIL e JIRA_TOKEN');
+  if (response.status === 401) throw new Error('Jira rejected the login: check JIRA_EMAIL and JIRA_TOKEN');
   if (response.status === 403 || response.status === 404) {
-    // O Jira responde 404 tambem quando a conta da API nao enxerga o ticket.
-    // Mostrar com qual conta o token autentica ajuda a achar a causa.
+    // Jira also answers 404 when the API account cannot see the issue.
+    // Showing which account the token authenticates as helps find the cause.
     const who = await whoAmI(origin, auth);
-    const reason = response.status === 403 ? 'Sem permissao para ver' : 'Nao encontrei';
-    throw new Error(`${reason} ${key}. O token esta autenticado como ${who}. Confira se e a conta que enxerga esse ticket`);
+    const reason = response.status === 403 ? 'No permission to view' : 'Could not find';
+    throw new Error(`${reason} ${key}. The token is authenticated as ${who}. Check that it is the account that can see this issue`);
   }
-  if (!response.ok) throw new Error(`Jira respondeu com erro ${response.status}`);
+  if (!response.ok) throw new Error(`Jira answered with error ${response.status}`);
 
   const { fields } = await response.json();
   return {
     key,
     title: fields.summary,
-    type: fields.issuetype?.name ?? 'Tarefa',
-    description: adfToText(fields.description).trim() || '(sem descricao)',
+    type: fields.issuetype?.name ?? 'Task',
+    description: adfToText(fields.description).trim() || '(no description)',
   };
 }

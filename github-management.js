@@ -1,17 +1,17 @@
-// Tudo que e especifico do GitHub (Pull Request), via GitHub CLI (gh).
-// O index.js so chama estas tres coisas; o gitlab-management.js tem a mesma forma.
+// Everything specific to GitHub (Pull Request), through the GitHub CLI (gh).
+// index.js only calls these three things; gitlab-management.js has the same shape.
 import { execFileSync } from 'node:child_process';
 
 export const reviewName = 'PR';
 
-// Erro com mensagem pronta para mostrar ao usuario (sem stack)
+// Error with a message ready to show to the user (no stack)
 function cliMissing() {
-  return Object.assign(new Error('Nao achei o GitHub CLI (gh). Instale e rode: gh auth login'), {
+  return Object.assign(new Error('Could not find the GitHub CLI (gh). Install it and run: gh auth login'), {
     friendly: true,
   });
 }
 
-// Abre o PR da branch. O gh le o GITHUB_TOKEN do ambiente; sem ele, usa o "gh auth login"
+// Opens the branch's PR. gh reads GITHUB_TOKEN from the environment; without it, it uses "gh auth login"
 export function createReview({ folder, branch, base }) {
   try {
     execFileSync('gh', ['pr', 'create', '--base', base, '--head', branch, '--fill'], {
@@ -24,7 +24,7 @@ export function createReview({ folder, branch, base }) {
   }
 }
 
-// Estado do PR da branch: "MERGED", "OPEN", "CLOSED", ou null se nao existe PR
+// State of the branch's PR: "MERGED", "OPEN", "CLOSED", or null if there is no PR
 export function reviewState({ folder, branch }) {
   try {
     return execFileSync('gh', ['pr', 'view', branch, '--json', 'state', '--jq', '.state'], {

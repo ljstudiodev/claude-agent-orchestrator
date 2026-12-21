@@ -1,12 +1,56 @@
-// Dashboard: abas por agente, estado do clone e log ao vivo.
-// O conteudo do log vem do agente (pode ter qualquer texto), entao tudo e inserido com
-// textContent, nunca como HTML.
+// Dashboard: one tab per agent, clone state and live log.
+// The log content comes from the agent (it can be any text), so everything is inserted with
+// textContent, never as HTML.
 
 const REFRESH_MS = 4000;
 const REVIEW_REFRESH_MS = 30000;
 const MAX_LINES = 2000;
 
-const STATE_LABEL = { working: 'trabalhando', waiting: 'aguardando você', idle: 'sem atividade' };
+// Every piece of text shown in the interface lives here, so a translation
+// (e.g. pt-BR) later only needs another object like this one.
+const TEXT = {
+  state: { working: 'working', waiting: 'waiting for you', idle: 'idle' },
+  summary: {
+    agent: 'agent',
+    agents: 'agents',
+    working: 'working',
+    waiting: 'waiting for you',
+    offline: 'cannot reach the server',
+  },
+  empty: {
+    title: 'No agents yet',
+    hint: 'Create a task from the terminal and it shows up here by itself:',
+    command: 'node index.js create my-task',
+  },
+  chips: {
+    wrongBranchNote: 'not the expected branch',
+    uncommittedOne: 'file with uncommitted changes',
+    uncommittedMany: 'files with uncommitted changes',
+    aheadOne: 'commit ahead',
+    aheadMany: 'commits ahead',
+    invalidClone: 'folder is not a valid clone',
+    reviewUnavailable: 'unavailable',
+    noReview: 'no',
+    activity: 'activity',
+    review: { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' },
+  },
+  log: {
+    connecting: 'connecting…',
+    live: 'live',
+    reconnecting: 'reconnecting…',
+    follow: 'Follow live ↓',
+    ariaLabel: 'Log of',
+    nothingYet: 'The agent has not logged anything yet.',
+  },
+  ago: {
+    never: 'never',
+    now: 'just now',
+    seconds: (n) => `${n} s ago`,
+    minutes: (n) => `${n} min ago`,
+    hours: (n) => `${n} h ago`,
+    days: (n) => `${n} d ago`,
+  },
+};
 
 const tabsEl = document.getElementById('tabs');
 const panelEl = document.getElementById('panel');
@@ -16,11 +60,11 @@ let agents = [];
 let reviewName = 'PR';
 let active = decodeURIComponent(location.hash.slice(1)) || null;
 let stream = null; // { source, name }
-let view = null; // elementos do painel aberto
+let view = null; // elements of the open panel
 let followLive = true;
-let reviewCache = {}; // nome -> { at, value }
+let reviewCache = {}; // name -> { at, value }
 
-// ---------- utilitarios ----------
+// ---------- utilities ----------
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -37,13 +81,13 @@ function chip(className, label, value) {
 }
 
 function ago(iso) {
-  if (!iso) return 'nunca';
+  if (!iso) return TEXT.ago.never;
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 5) return 'agora';
-  if (seconds < 60) return `há ${seconds} s`;
-  if (seconds < 3600) return `há ${Math.floor(seconds / 60)} min`;
-  if (seconds < 86400) return `há ${Math.floor(seconds / 3600)} h`;
-  return `há ${Math.floor(seconds / 86400)} d`;
+  if (seconds < 5) return TEXT.ago.now;
+  if (seconds < 60) return TEXT.ago.seconds(seconds);
+  if (seconds < 3600) return TEXT.ago.minutes(Math.floor(seconds / 60));
+  if (seconds < 86400) return TEXT.ago.hours(Math.floor(seconds / 3600));
+  return TEXT.ago.days(Math.floor(seconds / 86400));
 }
 
 async function getJson(url) {
@@ -52,7 +96,7 @@ async function getJson(url) {
   return response.json();
 }
 
-// ---------- abas ----------
+// ---------- tabs ----------
 
 function createTab(name) {
   const tab = el('button', 'tab');
@@ -74,15 +118,15 @@ function createTab(name) {
   return tab;
 }
 
-// Atualiza as abas no lugar: so cria as que faltam e remove as que sumiram.
-// Recriar tudo a cada atualizacao tiraria o foco do teclado e engoliria cliques.
+// Updates the tabs in place: only creates the missing ones and removes the ones that are gone.
+// Rebuilding everything on each refresh would drop keyboard focus and swallow clicks.
 function renderTabs() {
   const existing = new Map([...tabsEl.children].map((tab) => [tab.dataset.name, tab]));
   const ordered = agents.map((agent) => {
     const tab = existing.get(agent.name) ?? createTab(agent.name);
     tab.setAttribute('aria-selected', String(agent.name === active));
-    tab.setAttribute('aria-label', `${agent.name}, ${STATE_LABEL[agent.state]}`);
-    tab.title = STATE_LABEL[agent.state];
+    tab.setAttribute('aria-label', `${agent.name}, ${TEXT.state[agent.state]}`);
+    tab.title = TEXT.state[agent.state];
     tab.querySelector('.dot').className = `dot ${agent.state}`;
     return tab;
   });
@@ -94,9 +138,9 @@ function renderTabs() {
 function renderSummary() {
   const working = agents.filter((a) => a.state === 'working').length;
   const waiting = agents.filter((a) => a.state === 'waiting').length;
-  const parts = [`${agents.length} ${agents.length === 1 ? 'agente' : 'agentes'}`];
-  if (working) parts.push(`${working} trabalhando`);
-  if (waiting) parts.push(`${waiting} aguardando você`);
+  const parts = [`${agents.length} ${agents.length === 1 ? TEXT.summary.agent : TEXT.summary.agents}`];
+  if (working) parts.push(`${working} ${TEXT.summary.working}`);
+  if (waiting) parts.push(`${waiting} ${TEXT.summary.waiting}`);
   summaryEl.textContent = agents.length ? parts.join(' · ') : '';
 }
 
@@ -108,7 +152,7 @@ function select(name) {
   openPanel();
 }
 
-// ---------- painel do agente ----------
+// ---------- agent panel ----------
 
 function closeStream() {
   stream?.source.close();
@@ -119,7 +163,7 @@ function renderEmpty() {
   closeStream();
   view = null;
   const box = el('div', 'empty');
-  box.append(el('h2', '', 'Nenhum agente ainda'), el('p', '', 'Crie uma tarefa pelo terminal e ela aparece aqui sozinha:'), el('code', '', 'node index.js create minha-tarefa'));
+  box.append(el('h2', '', TEXT.empty.title), el('p', '', TEXT.empty.hint), el('code', '', TEXT.empty.command));
   panelEl.replaceChildren(box);
 }
 
@@ -133,8 +177,8 @@ function openPanel() {
   const head = el('div', 'agent-head');
   head.append(title, chips);
 
-  const live = el('span', 'live', 'conectando…');
-  const follow = el('button', 'follow', 'Seguir ao vivo ↓');
+  const live = el('span', 'live', TEXT.log.connecting);
+  const follow = el('button', 'follow', TEXT.log.follow);
   follow.type = 'button';
   follow.hidden = true;
   const bar = el('div', 'log-bar');
@@ -142,7 +186,7 @@ function openPanel() {
 
   const log = el('div', 'log');
   log.tabIndex = 0;
-  log.setAttribute('aria-label', `Log de ${agent.name}`);
+  log.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${agent.name}`);
   const card = el('div', 'log-card');
   card.append(bar, log);
 
@@ -168,30 +212,35 @@ function openPanel() {
 
 function renderChips(agent) {
   if (!view || view.name !== agent.name) return;
-  const nodes = [chip(`state ${agent.state}`, STATE_LABEL[agent.state])];
+  const nodes = [chip(`state ${agent.state}`, TEXT.state[agent.state])];
 
   if (agent.branch) {
     const wrongBranch = agent.branch !== agent.expectedBranch;
-    nodes.push(chip(`mono${wrongBranch ? ' warn' : ''}`, agent.branch));
-    if (agent.dirty) nodes.push(chip('warn', agent.dirty === 1 ? 'arquivo sem commit' : 'arquivos sem commit', agent.dirty));
-    if (agent.ahead) nodes.push(chip('', agent.ahead === 1 ? 'commit à frente' : 'commits à frente', agent.ahead));
+    const branch = chip(`mono${wrongBranch ? ' warn' : ''}`, agent.branch);
+    if (wrongBranch) branch.title = TEXT.chips.wrongBranchNote;
+    nodes.push(branch);
+    if (agent.dirty) {
+      nodes.push(chip('warn', agent.dirty === 1 ? TEXT.chips.uncommittedOne : TEXT.chips.uncommittedMany, agent.dirty));
+    }
+    if (agent.ahead) nodes.push(chip('', agent.ahead === 1 ? TEXT.chips.aheadOne : TEXT.chips.aheadMany, agent.ahead));
   } else {
-    nodes.push(chip('danger', 'pasta sem clone válido'));
+    nodes.push(chip('danger', TEXT.chips.invalidClone));
   }
 
   const review = reviewCache[agent.name]?.value;
   if (review) {
-    const labels = { OPEN: 'aberto', MERGED: 'mergeado', CLOSED: 'fechado' };
     if (review.error) {
-      const failed = chip('danger', `${review.name}: indisponível`);
+      const failed = chip('danger', `${review.name}: ${TEXT.chips.reviewUnavailable}`);
       failed.title = review.error;
       nodes.push(failed);
+    } else if (!review.state) {
+      nodes.push(chip('', `${TEXT.chips.noReview} ${review.name}`));
+    } else {
+      nodes.push(chip(review.state.toLowerCase(), `${review.name} ${TEXT.chips.review[review.state] ?? review.state}`));
     }
-    else if (!review.state) nodes.push(chip('', `sem ${review.name}`));
-    else nodes.push(chip(review.state.toLowerCase(), `${review.name} ${labels[review.state] ?? review.state}`));
   }
 
-  nodes.push(chip('', `atividade ${ago(agent.lastActivity)}`));
+  nodes.push(chip('', `${TEXT.chips.activity} ${ago(agent.lastActivity)}`));
   view.chips.replaceChildren(...nodes);
 }
 
@@ -201,13 +250,13 @@ async function loadReview(name) {
   try {
     reviewCache[name] = { at: Date.now(), value: await getJson(`/api/agents/${encodeURIComponent(name)}/review`) };
   } catch {
-    reviewCache[name] = { at: Date.now(), value: { name: reviewName, state: null, error: 'falhou' } };
+    reviewCache[name] = { at: Date.now(), value: { name: reviewName, state: null, error: 'request failed' } };
   }
   const agent = agents.find((a) => a.name === name);
   if (agent) renderChips(agent);
 }
 
-// ---------- log ao vivo ----------
+// ---------- live log ----------
 
 const LINE = /^\[(\d\d:\d\d:\d\d)\] (PROMPT|TOOL|STOP|EVENT)\s?(.*)$/;
 const HEADER = /^===== (.*) =====$/;
@@ -245,7 +294,7 @@ function appendLog(text) {
 }
 
 function showEmptyLog() {
-  if (view && !view.log.childElementCount) view.log.append(el('div', 'log-empty', 'O agente ainda não registrou nada.'));
+  if (view && !view.log.childElementCount) view.log.append(el('div', 'log-empty', TEXT.log.nothingYet));
 }
 
 function openStream(name) {
@@ -255,14 +304,14 @@ function openStream(name) {
   source.addEventListener('open', () => {
     if (!view) return;
     view.live.className = 'live on';
-    view.live.textContent = 'ao vivo';
+    view.live.textContent = TEXT.log.live;
   });
   source.addEventListener('error', () => {
     if (!view) return;
     view.live.className = 'live off';
-    view.live.textContent = 'reconectando…';
+    view.live.textContent = TEXT.log.reconnecting;
   });
-  // Ao reconectar o servidor manda o log inteiro de novo: limpa antes para nao duplicar
+  // On reconnect the server sends the whole log again: clear first so nothing is duplicated
   source.addEventListener('init', (event) => {
     if (!view) return;
     view.log.replaceChildren();
@@ -274,7 +323,7 @@ function openStream(name) {
   source.addEventListener('reset', () => view?.log.replaceChildren());
 }
 
-// ---------- atualizacao periodica ----------
+// ---------- periodic refresh ----------
 
 async function refresh() {
   try {
@@ -282,7 +331,7 @@ async function refresh() {
     agents = data.agents;
     reviewName = data.reviewName;
   } catch {
-    summaryEl.textContent = 'sem conexão com o servidor';
+    summaryEl.textContent = TEXT.summary.offline;
     return;
   }
 

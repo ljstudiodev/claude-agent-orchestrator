@@ -1,9 +1,9 @@
-// Logica do orquestrador, sem nada de terminal: nao imprime, nao le entrada e nao
-// chama process.exit. Quem usa (a CLI em index.js, e depois o servidor da interface)
-// decide como mostrar mensagens e o que fazer num erro.
+// Orchestrator logic with nothing terminal-specific: it does not print, read input or
+// call process.exit. Whoever uses it (the CLI in index.js, the dashboard server)
+// decides how to show messages and what to do on an error.
 //
-// Erros esperados (nome invalido, branch ocupada, PR nao mergeado...) sao lancados como
-// OrchestratorError, ja com a mensagem pronta para o usuario.
+// Expected errors (invalid name, branch taken, PR not merged...) are thrown as
+// OrchestratorError, already carrying a message ready to show to the user.
 import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -16,7 +16,7 @@ import * as gitlab from './gitlab-management.js';
 export const AGENTS_FOLDER = 'agents';
 export const LOGS_FOLDER = 'logs';
 
-// usage: true pede para quem chamou mostrar tambem o texto de uso da CLI
+// usage: true asks the caller to also show the CLI usage text
 export class OrchestratorError extends Error {
   constructor(message, { usage = false } = {}) {
     super(message);
@@ -25,38 +25,38 @@ export class OrchestratorError extends Error {
   }
 }
 
-// ---------- configuracao ----------
+// ---------- configuration ----------
 
-// Le o ambiente (process.env) e devolve a configuracao. O .env ja deve ter sido carregado.
+// Reads the environment (process.env) and returns the configuration. The .env file must already be loaded.
 export function loadConfig(env = process.env) {
-  // Onde o repositorio mora decide como abrir PR/MR e ler o estado dele
+  // Where the repository lives decides how to open a PR/MR and read its state
   const providers = { github, gitlab };
   const providerName = (env.GIT_PROVIDER || 'github').toLowerCase();
   const provider = providers[providerName];
   if (!provider) {
-    throw new OrchestratorError(`GIT_PROVIDER invalido: "${providerName}". Use github ou gitlab.`);
+    throw new OrchestratorError(`Invalid GIT_PROVIDER: "${providerName}". Use github or gitlab.`);
   }
 
-  if (!env.REPO_URL) throw new OrchestratorError('Defina REPO_URL no .env');
+  if (!env.REPO_URL) throw new OrchestratorError('Set REPO_URL in the .env file');
 
   return {
     repo: env.REPO_URL,
     base: env.BRANCH_BASE || 'main',
     provider,
     providerName,
-    // Pasta das branches de trabalho: <prefixo>/<tarefa>. Sem config, usa "feature"
+    // Folder of the work branches: <prefix>/<task>. Defaults to "feature"
     workPrefix: (env.BRANCH_WORK_PREFIX || 'feature').replace(/\/+$/, ''),
   };
 }
 
-// ---------- utilitarios ----------
+// ---------- utilities ----------
 
-// stdio: 'inherit' mostra a saida do git no terminal; 'pipe' a captura em silencio
+// stdio: 'inherit' shows git output in the terminal; 'pipe' captures it silently
 function git(gitArgs, folder, stdio = 'inherit') {
   execFileSync('git', gitArgs, { cwd: folder, stdio });
 }
 
-// Igual ao git(), mas devolve o texto da saida em vez de mostrar no terminal
+// Like git(), but returns the output text instead of showing it in the terminal
 function gitOutput(gitArgs, folder) {
   return execFileSync('git', gitArgs, { cwd: folder, encoding: 'utf8' }).trim();
 }
@@ -73,23 +73,23 @@ export function isValidName(name) {
   return /^[a-z0-9][a-z0-9_-]*$/i.test(name);
 }
 
-const INVALID_NAME = (name) => `${name}: nome invalido, use letras, numeros, - e _`;
+const INVALID_NAME = (name) => `${name}: invalid name, use letters, numbers, - and _`;
 
-// Valida o nome vindo de um comando que exige tarefa
+// Validates the name coming from a command that requires a task
 function requireName(name) {
-  if (!name) throw new OrchestratorError('Informe o nome da tarefa.', { usage: true });
+  if (!name) throw new OrchestratorError('Provide the task name.', { usage: true });
   if (!isValidName(name)) throw new OrchestratorError(INVALID_NAME(name), { usage: true });
 }
 
 function requireFolder(name, folder) {
   if (!existsSync(folder)) {
-    throw new OrchestratorError(`A pasta ${folder} nao existe. Rode antes: node index.js create ${name}`);
+    throw new OrchestratorError(`The folder ${folder} does not exist. Run this first: node index.js create ${name}`);
   }
 }
 
-// ---------- criar: preparar as pastas ----------
+// ---------- create: prepare the folders ----------
 
-// Pergunta ao remoto (sem clonar) se existe uma branch com exatamente esse nome
+// Asks the remote (without cloning) whether a branch with exactly this name exists
 function remoteBranchExists(config, branch) {
   const output = execFileSync('git', ['ls-remote', '--heads', config.repo, `refs/heads/${branch}`], {
     encoding: 'utf8',
@@ -97,60 +97,61 @@ function remoteBranchExists(config, branch) {
   return output.split('\n').some((line) => line.trim().endsWith(`\trefs/heads/${branch}`));
 }
 
-// Devolve o motivo de nao poder usar esse nome de branch, ou null se esta livre
+// Returns the reason the branch name cannot be used, or null if it is free
 function checkBranchIsFree(config, branch) {
   if (remoteBranchExists(config, branch)) {
-    return `a branch ${branch} ja existe no remoto. Escolha outro nome de tarefa`;
+    return `the branch ${branch} already exists on the remote. Choose another task name`;
   }
-  // O git nao aceita "x" e "x/y" ao mesmo tempo
+  // Git does not accept "x" and "x/y" at the same time
   if (remoteBranchExists(config, config.workPrefix)) {
-    return `existe no remoto uma branch chamada "${config.workPrefix}", que conflita com ${branch}. Mude o BRANCH_WORK_PREFIX`;
+    return `the remote has a branch named "${config.workPrefix}", which conflicts with ${branch}. Change BRANCH_WORK_PREFIX`;
   }
   return null;
 }
 
-// Nao lanca erro: devolve { status: 'created' | 'skipped' | 'failed', message },
-// porque a CLI segue para a proxima tarefa mesmo quando uma falha.
+// Does not throw: returns { status: 'created' | 'skipped' | 'failed', message },
+// because the CLI moves on to the next task even when one fails.
 export function createAgent(config, name, { stdio = 'inherit' } = {}) {
   if (!isValidName(name)) return { status: 'failed', message: INVALID_NAME(name) };
 
   const folder = agentFolder(name);
   const branch = branchName(config, name);
 
-  if (existsSync(folder)) return { status: 'skipped', message: `${name}: a pasta ja existe, pulando` };
+  if (existsSync(folder)) return { status: 'skipped', message: `${name}: the folder already exists, skipping` };
 
   try {
-    // Valida antes de clonar: assim nao sobra pasta pela metade se o nome estiver ocupado
+    // Validate before cloning: this way no half-made folder is left if the name is taken
     const problem = checkBranchIsFree(config, branch);
     if (problem) return { status: 'failed', message: `${name}: ${problem}` };
 
     git(['clone', '--branch', config.base, config.repo, folder], undefined, stdio);
     git(['checkout', '-b', branch], folder, stdio);
-    return { status: 'created', message: `${name}: pronto em ${folder}, branch ${branch}`, folder, branch };
+    return { status: 'created', message: `${name}: ready in ${folder}, branch ${branch}`, folder, branch };
   } catch {
-    // Nao deixa clone quebrado para tras, senao o proximo "create" pularia a pasta
+    // Do not leave a broken clone behind, or the next "create" would skip the folder
     rmSync(folder, { recursive: true, force: true });
-    return { status: 'failed', message: `${name}: o git falhou, veja a mensagem acima` };
+    return { status: 'failed', message: `${name}: git failed, see the message above` };
   }
 }
 
-// ---------- abrir: chat com o agente ----------
+// ---------- open: chat with the agent ----------
 
-// Caminho com barras normais, que funciona no Windows e no Linux
+// Path with forward slashes, which works on Windows and Linux
 function toPosix(path) {
   return resolve(path).replaceAll('\\', '/');
 }
 
-// Cria (ou continua) o arquivo de log do agente e devolve o caminho dele
+// Creates (or continues) the agent's log file and returns its path
 export function startLog(name, task) {
   mkdirSync(LOGS_FOLDER, { recursive: true });
   const logFile = join(LOGS_FOLDER, `${name}.log`);
-  const time = new Date().toLocaleString('pt-BR');
+  // en-GB keeps a 24-hour clock: the dashboard parser expects HH:MM:SS
+  const time = new Date().toLocaleString('en-GB');
   appendFileSync(logFile, `\n===== ${time} | ${name}: ${task} =====\n`);
   return logFile;
 }
 
-// Configuracao extra do Claude Code: roda o log-hook.js a cada evento
+// Extra Claude Code configuration: runs log-hook.js on every event
 export function logSettings(logFile) {
   const hookScript = toPosix(fileURLToPath(new URL('./log-hook.js', import.meta.url)));
   const hook = { type: 'command', command: `node "${hookScript}" "${toPosix(logFile)}"` };
@@ -164,43 +165,43 @@ export function logSettings(logFile) {
 }
 
 export function buildPrompt(config, name, task) {
-  return `Voce esta na branch ${branchName(config, name)}, em um clone so seu deste repositorio.
+  return `You are on the branch ${branchName(config, name)}, in a clone that is yours alone.
 
-Sua tarefa: ${task}
+Your task: ${task}
 
-Regras:
-- Faca so essa tarefa.
-- Nao troque de branch e nao de push.
-- Antes de commitar, me mostre um resumo do que mudou e espere eu aprovar.`;
+Rules:
+- Do only this task.
+- Do not switch branches and do not push.
+- Before committing, show me a summary of what changed and wait for my approval.`;
 }
 
-// Texto da tarefa vindo do Jira, no mesmo formato que o prompt espera
+// Task text coming from Jira, in the same format the prompt expects
 async function taskFromJira(url) {
   try {
     const issue = await fetchIssue(url);
     return {
       label: `${issue.key} - ${issue.title}`,
-      task: `${issue.key} - ${issue.title}\n\nTipo: ${issue.type}\n\n${issue.description}`,
+      task: `${issue.key} - ${issue.title}\n\nType: ${issue.type}\n\n${issue.description}`,
     };
   } catch (error) {
     throw new OrchestratorError(`Jira: ${error.message}`);
   }
 }
 
-// Valida o pedido de "open" e resolve a tarefa (texto direto ou buscada no Jira).
-// rest sao os argumentos depois do nome: a descricao em texto ou --jira=<url>.
+// Validates the "open" request and resolves the task (direct text or fetched from Jira).
+// rest are the arguments after the name: the text description or --jira=<url>.
 export async function resolveTask(name, rest) {
   const jiraArg = rest.find((arg) => arg.startsWith('--jira='));
   const text = rest.find((arg) => !arg.startsWith('--'));
 
   requireName(name);
-  if (jiraArg && text) throw new OrchestratorError('Use a descricao em texto ou --jira, nao os dois.', { usage: true });
-  if (!jiraArg && !text) throw new OrchestratorError('Informe a descricao em texto ou --jira=<url>.', { usage: true });
+  if (jiraArg && text) throw new OrchestratorError('Use the text description or --jira, not both.', { usage: true });
+  if (!jiraArg && !text) throw new OrchestratorError('Provide a text description or --jira=<url>.', { usage: true });
 
   const folder = agentFolder(name);
   requireFolder(name, folder);
 
-  // Busca no Jira antes de abrir o log, para um erro nao deixar cabecalho solto
+  // Fetch from Jira before opening the log, so an error does not leave a dangling header
   const { task, label } = jiraArg
     ? await taskFromJira(jiraArg.slice('--jira='.length))
     : { task: text, label: text };
@@ -208,24 +209,24 @@ export async function resolveTask(name, rest) {
   return { name, folder, task, label };
 }
 
-// Argumentos para iniciar o "claude" na pasta do agente, com o log ligado
+// Arguments to start "claude" in the agent's folder, with logging on
 export function claudeArgs(config, { name, task }, logFile) {
   return ['--settings', logSettings(logFile), buildPrompt(config, name, task)];
 }
 
-// ---------- pr: abrir o PR/MR ----------
+// ---------- pr: open the PR/MR ----------
 
-// Devolve o motivo de nao poder abrir o PR, ou null se esta tudo certo
+// Returns the reason the PR cannot be opened, or null if everything is fine
 function checkReadyForPr(config, folder, branch) {
   const current = gitOutput(['branch', '--show-current'], folder);
-  if (current !== branch) return `a branch atual e "${current}", esperava "${branch}"`;
+  if (current !== branch) return `the current branch is "${current}", expected "${branch}"`;
 
   if (gitOutput(['status', '--porcelain'], folder)) {
-    return 'ha mudancas sem commit. Peca ao agente para commitar (ou descarte) antes';
+    return 'there are uncommitted changes. Ask the agent to commit (or discard them) first';
   }
 
   const ahead = Number(gitOutput(['rev-list', '--count', `origin/${config.base}..HEAD`], folder));
-  if (ahead === 0) return `nao ha commits a frente de origin/${config.base}`;
+  if (ahead === 0) return `there are no commits ahead of origin/${config.base}`;
 
   return null;
 }
@@ -238,7 +239,7 @@ export function openPr(config, name, { stdio = 'inherit' } = {}) {
   requireFolder(name, folder);
 
   try {
-    // Atualiza o que o clone sabe do remoto (ex: PR ja mergeado) antes de validar
+    // Refresh what the clone knows about the remote (e.g. an already merged PR) before validating
     git(['fetch', 'origin'], folder, stdio);
 
     const problem = checkReadyForPr(config, folder, branch);
@@ -249,25 +250,25 @@ export function openPr(config, name, { stdio = 'inherit' } = {}) {
   } catch (error) {
     if (error instanceof OrchestratorError) throw error;
     if (error.friendly) throw new OrchestratorError(error.message);
-    throw new OrchestratorError(`${name}: falhou ao abrir o ${config.provider.reviewName}, veja a mensagem acima`);
+    throw new OrchestratorError(`${name}: failed to open the ${config.provider.reviewName}, see the message above`);
   }
 }
 
-// ---------- clean: depois do merge ----------
+// ---------- clean: after the merge ----------
 
-// Estado do PR/MR da branch: "MERGED", "OPEN", "CLOSED", ou null se nao existe
+// State of the branch's PR/MR: "MERGED", "OPEN", "CLOSED", or null if there is none
 export function reviewState(config, folder, branch) {
   try {
     return config.provider.reviewState({ folder, branch });
   } catch (error) {
     throw new OrchestratorError(
-      error.friendly ? error.message : `Falhou ao consultar o ${config.provider.reviewName}: ${error.message}`,
+      error.friendly ? error.message : `Failed to query the ${config.provider.reviewName}: ${error.message}`,
     );
   }
 }
 
-// confirm(name) devolve true se o usuario confirmou apagar trabalho nao mergeado.
-// info(texto) recebe os avisos de andamento (ex: console.log).
+// confirm(name) returns true if the user confirmed deleting unmerged work.
+// info(text) receives progress notices (e.g. console.log).
 export async function cleanAgent(
   config,
   name,
@@ -279,47 +280,47 @@ export async function cleanAgent(
   const branch = branchName(config, name);
   const reviewName = config.provider.reviewName;
 
-  if (!existsSync(folder)) throw new OrchestratorError(`A pasta ${folder} nao existe, nada a limpar.`);
+  if (!existsSync(folder)) throw new OrchestratorError(`The folder ${folder} does not exist, nothing to clean.`);
 
   const state = reviewState(config, folder, branch);
-  info(`${name}: estado do ${reviewName} = ${state ?? `sem ${reviewName}`}`);
+  info(`${name}: ${reviewName} state = ${state ?? `no ${reviewName}`}`);
 
   if (state !== 'MERGED') {
     if (!force) {
       throw new OrchestratorError(
-        `O ${reviewName} ainda nao foi mergeado, nao vou apagar. Use --force para apagar mesmo assim.`,
+        `The ${reviewName} has not been merged yet, so I will not delete anything. Use --force to delete anyway.`,
       );
     }
-    if (!(await confirm(name))) throw new OrchestratorError('Confirmacao errada, cancelado.');
+    if (!(await confirm(name))) throw new OrchestratorError('Wrong confirmation, cancelled.');
   } else if (gitOutput(['status', '--porcelain'], folder)) {
     throw new OrchestratorError(
-      `${name}: o ${reviewName} foi mergeado, mas ha mudancas sem commit na pasta. Confira antes de apagar.`,
+      `${name}: the ${reviewName} was merged, but the folder has uncommitted changes. Check them before deleting.`,
     );
   }
 
   try {
-    // Branch remota: se o GitHub ja apagou no merge, so avisa
+    // Remote branch: if GitHub already deleted it on merge, just say so
     if (gitOutput(['ls-remote', '--heads', 'origin', branch], folder)) {
       git(['push', 'origin', '--delete', branch], folder, stdio);
     } else {
-      info(`${name}: a branch ${branch} ja nao existe no remoto`);
+      info(`${name}: the branch ${branch} no longer exists on the remote`);
     }
   } catch {
-    throw new OrchestratorError(`${name}: falhou ao apagar a branch remota, a pasta foi mantida`);
+    throw new OrchestratorError(`${name}: failed to delete the remote branch, the folder was kept`);
   }
 
-  // force: no Windows os arquivos dentro de .git sao somente leitura
+  // force: on Windows the files inside .git are read-only
   rmSync(folder, { recursive: true, force: true });
-  info(`${name}: pasta ${folder} apagada`);
+  info(`${name}: folder ${folder} deleted`);
 
   if (logs) {
     rmSync(join(LOGS_FOLDER, `${name}.log`), { force: true });
-    info(`${name}: log apagado`);
+    info(`${name}: log deleted`);
   }
 }
 
-// ---------- consulta: o que os agentes estao fazendo (so leitura) ----------
-// Usado pelo dashboard. Nada aqui altera pastas, branches ou logs.
+// ---------- queries: what the agents are doing (read-only) ----------
+// Used by the dashboard. Nothing here changes folders, branches or logs.
 
 const execFileAsync = promisify(execFile);
 
@@ -332,7 +333,7 @@ export function logPath(name) {
   return join(LOGS_FOLDER, `${name}.log`);
 }
 
-// Nomes das pastas dentro de agents/, em ordem alfabetica
+// Names of the folders inside agents/, in alphabetical order
 export function listAgentNames() {
   if (!existsSync(AGENTS_FOLDER)) return [];
   return readdirSync(AGENTS_FOLDER, { withFileTypes: true })
@@ -341,8 +342,8 @@ export function listAgentNames() {
     .sort();
 }
 
-// Situacao do clone: branch, quantos arquivos com mudanca sem commit e quantos
-// commits a frente da base. Campos que o git nao conseguiu responder ficam null.
+// State of the clone: branch, how many files have uncommitted changes and how many
+// commits are ahead of the base. Fields git could not answer stay null.
 export async function agentStatus(config, name) {
   const folder = agentFolder(name);
   const status = { name, folder, expectedBranch: branchName(config, name), branch: null, dirty: null, ahead: null };
@@ -352,19 +353,19 @@ export async function agentStatus(config, name) {
     const changes = await gitOutputAsync(['status', '--porcelain'], folder);
     status.dirty = changes ? changes.split('\n').length : 0;
   } catch {
-    return status; // pasta que nao e um clone valido
+    return status; // folder that is not a valid clone
   }
 
   try {
     status.ahead = Number(await gitOutputAsync(['rev-list', '--count', `origin/${config.base}..HEAD`], folder));
   } catch {
-    // clone sem origin/<base>: segue sem essa informacao
+    // clone without origin/<base>: carry on without this information
   }
   return status;
 }
 
-// Le o intervalo de bytes [start, end) de um arquivo. Devolve bytes (Buffer) e nao texto,
-// porque um caractere acentuado cortado no meio mudaria o tamanho ao virar texto.
+// Reads the byte range [start, end) of a file. Returns bytes (Buffer), not text,
+// because an accented character cut in the middle would change its size once turned into text.
 export function readFileRange(file, start, end) {
   const length = end - start;
   if (length <= 0) return Buffer.alloc(0);
@@ -378,8 +379,8 @@ export function readFileRange(file, start, end) {
   return buffer;
 }
 
-// Resumo do log de um agente: quando mexeu pela ultima vez e qual foi o ultimo evento
-// registrado pelo log-hook.js (PROMPT, TOOL ou STOP). Sem log, tudo null.
+// Summary of an agent's log: when it last changed and the last event recorded by
+// log-hook.js (PROMPT, TOOL or STOP). Without a log, everything is null.
 export function logInfo(name) {
   const file = logPath(name);
   try {

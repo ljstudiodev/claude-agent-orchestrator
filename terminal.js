@@ -1,13 +1,13 @@
-// Cores e links para o terminal, sem dependencias.
-// Tudo vira texto puro quando a saida nao e um terminal (redirecionada para arquivo,
-// CI...) ou quando NO_COLOR esta definido (https://no-color.org). FORCE_COLOR liga mesmo assim.
+// Colors and links for the terminal, with no dependencies.
+// Everything becomes plain text when the output is not a terminal (redirected to a file,
+// CI...) or when NO_COLOR is set (https://no-color.org). FORCE_COLOR turns it on anyway.
 
 const forced = process.env.FORCE_COLOR && process.env.FORCE_COLOR !== '0';
 const disabled = 'NO_COLOR' in process.env || process.env.TERM === 'dumb';
 export const colorEnabled = Boolean(forced || (process.stdout.isTTY && !disabled));
 
-// Links clicaveis (OSC 8): Windows Terminal, VS Code, iTerm2 e a maioria dos terminais modernos.
-// Quem nao entende a sequencia a ignora e mostra so o texto da URL.
+// Clickable links (OSC 8): Windows Terminal, VS Code, iTerm2 and most modern terminals.
+// Terminals that do not understand the sequence ignore it and show just the URL text.
 const linksEnabled = colorEnabled;
 
 function wrap(open, close) {
@@ -25,12 +25,12 @@ export function link(url, label = url) {
   return linksEnabled ? `\x1b]8;;${url}\x1b\\${label}\x1b]8;;\x1b\\` : label;
 }
 
-// Linha no estilo "  ➜  Rotulo:   valor"
+// A line in the style "  ➜  Label:    value"
 export function row(label, value, { icon = green('➜') } = {}) {
   return `  ${icon}  ${bold(`${label}:`.padEnd(10))} ${value}`;
 }
 
-// Erro para o usuario: mensagem em vermelho e, se houver, uma dica logo abaixo
+// Error for the user: message in red and, if there is one, a hint right below it
 export function printError(message, hint) {
   console.error(`\n  ${red('✖')}  ${bold(red(message))}`);
   if (hint) console.error(`     ${dim(hint)}`);

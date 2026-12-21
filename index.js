@@ -1,4 +1,4 @@
-// CLI do orquestrador: so le os argumentos, chama o orchestrator.js e mostra o resultado.
+// Orchestrator CLI: only reads the arguments, calls orchestrator.js and prints the result.
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import * as orchestrator from './orchestrator.js';
@@ -7,28 +7,27 @@ process.loadEnvFile();
 
 const [command, ...args] = process.argv.slice(2);
 
-const USAGE = `Uso:
-  node index.js create <tarefa> [outra-tarefa...]
-  node index.js open <tarefa> "<descricao>"
-  node index.js open <tarefa> --jira="<url da tarefa no Jira>"
-  node index.js pr <tarefa>
-  node index.js clean <tarefa> [--force] [--logs]`;
+const USAGE = `Usage:
+  node index.js create <task> [another-task...]
+  node index.js open <task> "<description>"
+  node index.js open <task> --jira="<Jira issue URL>"
+  node index.js pr <task>
+  node index.js clean <task> [--force] [--logs]`;
 
 async function confirmByName(name) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question(`Isso apaga trabalho que nao foi mergeado. Digite "${name}" para confirmar: `);
+  const answer = await rl.question(`This deletes work that was not merged. Type "${name}" to confirm: `);
   rl.close();
   return answer.trim() === name;
 }
 
 function runCreate(config, names) {
-  if (names.length === 0) throw new orchestrator.OrchestratorError('Informe pelo menos uma tarefa.', { usage: true });
+  if (names.length === 0) throw new orchestrator.OrchestratorError('Provide at least one task.', { usage: true });
 
   for (const name of names) {
     const { status, message } = orchestrator.createAgent(config, name);
-    if (status === 'created') console.log(message);
-    else if (status === 'skipped') console.log(message);
-    else console.error(message);
+    if (status === 'failed') console.error(message);
+    else console.log(message);
   }
 }
 
@@ -36,7 +35,7 @@ async function runOpen(config, name, rest) {
   const agent = await orchestrator.resolveTask(name, rest);
   const logFile = orchestrator.startLog(agent.name, agent.label);
 
-  console.log(`Log em ${logFile}. Para acompanhar em outro terminal:`);
+  console.log(`Log at ${logFile}. To follow it from another terminal:`);
   console.log(`  Get-Content ${logFile} -Wait -Tail 20\n`);
 
   const result = spawnSync('claude', orchestrator.claudeArgs(config, agent, logFile), {
@@ -46,11 +45,11 @@ async function runOpen(config, name, rest) {
 
   if (result.error) {
     throw new orchestrator.OrchestratorError(
-      `Nao consegui abrir o Claude: ${result.error.message}\nConfira se o comando "claude" funciona no terminal.`,
+      `Could not open Claude: ${result.error.message}\nCheck that the "claude" command works in your terminal.`,
     );
   }
 
-  console.log(`\nChat de ${agent.name} encerrado.`);
+  console.log(`\nChat for ${agent.name} ended.`);
 }
 
 async function main() {

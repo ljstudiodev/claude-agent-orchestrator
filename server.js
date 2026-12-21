@@ -1,20 +1,19 @@
-// Dashboard local: mostra os agentes em abas, com o log ao vivo.
-// Uso: npm run dashboard   (ou: npm run dev, que reinicia ao editar o codigo do servidor)
+// Local dashboard: shows the agents as tabs, with the live log.
+// Usage: npm run dashboard   (or: npm run dev, which restarts when the server code changes)
 //
-// Somente leitura: nao cria, nao altera e nao apaga nada. Sem dependencias.
+// Read-only: it does not create, change or delete anything. No dependencies.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
 import * as orchestrator from './orchestrator.js';
 import { bold, cyan, dim, green, link, printError, row } from './terminal.js';
 
 try {
   process.loadEnvFile();
 } catch {
-  printError('Nao achei o arquivo .env', 'Copie o .env.example para .env e preencha o REPO_URL.');
+  printError('Could not find the .env file', 'Copy .env.example to .env and fill in REPO_URL.');
   process.exit(1);
 }
 
@@ -22,23 +21,23 @@ let config;
 try {
   config = orchestrator.loadConfig();
 } catch (error) {
-  printError(error.message, 'Confira o arquivo .env.');
+  printError(error.message, 'Check your .env file.');
   process.exit(1);
 }
 
-const HOST = '127.0.0.1'; // so este computador enxerga o dashboard
+const HOST = '127.0.0.1'; // only this computer can reach the dashboard
 const PORT = Number(process.env.DASHBOARD_PORT) || 3210;
 const PUBLIC_FOLDER = fileURLToPath(new URL('./public/', import.meta.url));
-const TAIL_BYTES = 64 * 1024; // quanto do final do log a pagina recebe ao abrir uma aba
+const TAIL_BYTES = 64 * 1024; // how much of the end of the log the page receives when a tab opens
 const POLL_MS = 500;
 const HEARTBEAT_MS = 15000;
 const REVIEW_CACHE_MS = 30000;
-const WORKING_WINDOW_MS = 5 * 60 * 1000; // sem sinal por esse tempo, deixa de contar como "trabalhando"
+const WORKING_WINDOW_MS = 5 * 60 * 1000; // with no signal for this long, it stops counting as "working"
 
-// ---------- seguranca ----------
+// ---------- security ----------
 
-// Aceita so o nome pelo qual o proprio dashboard e acessado. Isso barra o "DNS rebinding":
-// um site qualquer apontando o proprio dominio para 127.0.0.1 para ler o dashboard.
+// Accepts only the name the dashboard itself is reached by. This blocks "DNS rebinding":
+// an arbitrary site pointing its own domain at 127.0.0.1 to read the dashboard.
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
 const SECURITY_HEADERS = {
@@ -48,7 +47,7 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
 };
 
-// ---------- respostas ----------
+// ---------- responses ----------
 
 function sendJson(res, status, body) {
   res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
@@ -66,25 +65,25 @@ const CONTENT_TYPES = {
   '.svg': 'image/svg+xml',
 };
 
-// So serve estes arquivos da pasta public/: nada de montar caminho a partir da URL
+// Only these files are served from public/: no building a path from the URL
 const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
 
 async function sendStatic(res, pathname) {
   const file = STATIC_FILES[pathname];
-  if (!file) return sendError(res, 404, 'Nao encontrado');
+  if (!file) return sendError(res, 404, 'Not found');
   try {
     const content = await readFile(join(PUBLIC_FOLDER, file));
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES[extname(file)] });
     res.end(content);
   } catch {
-    sendError(res, 500, `Nao consegui ler public/${file}`);
+    sendError(res, 500, `Could not read public/${file}`);
   }
 }
 
 // ---------- API ----------
 
-// "trabalhando": o ultimo sinal foi um pedido ou uma ferramenta, e e recente.
-// "aguardando": o agente terminou a resposta e espera voce.
+// "working": the last signal was a prompt or a tool, and it is recent.
+// "waiting": the agent finished its response and is waiting for you.
 function deriveState({ lastEvent, lastActivity }) {
   if (!lastEvent) return 'idle';
   if (lastEvent === 'STOP') return 'waiting';
@@ -102,7 +101,7 @@ async function listAgents() {
   );
 }
 
-// O estado do PR/MR vem de uma chamada ao gh/glab (rede), entao fica em cache um tempo
+// The PR/MR state comes from a call to gh/glab (network), so it is cached for a while
 const reviewCache = new Map();
 
 function agentReview(name) {
@@ -121,7 +120,7 @@ function agentReview(name) {
   return value;
 }
 
-// ---------- log ao vivo (Server-Sent Events) ----------
+// ---------- live log (Server-Sent Events) ----------
 
 function streamLog(req, res, name) {
   const file = orchestrator.logPath(name);
@@ -141,8 +140,8 @@ function streamLog(req, res, name) {
     }
   };
 
-  // Le de "from" ate a ultima linha completa. Devolve o texto e a nova posicao,
-  // assim uma linha ainda sendo escrita nunca chega pela metade.
+  // Reads from "from" up to the last complete line. Returns the text and the new position,
+  // so a line that is still being written never arrives cut in half.
   const readCompleteLines = (from, to) => {
     const buffer = orchestrator.readFileRange(file, from, to);
     const lastNewline = buffer.lastIndexOf(0x0a);
@@ -150,7 +149,7 @@ function streamLog(req, res, name) {
     return { text: buffer.subarray(0, lastNewline + 1).toString('utf8'), position: from + lastNewline + 1 };
   };
 
-  // Primeiro envio: o final do log, comecando numa linha inteira
+  // First send: the end of the log, starting at a whole line
   const size = sizeOf();
   let start = Math.max(0, size - TAIL_BYTES);
   if (start > 0) {
@@ -162,12 +161,12 @@ function streamLog(req, res, name) {
   let position = initial.position;
   send('init', initial.text);
 
-  // Acompanha o arquivo. Polling, porque o fs.watch e instavel no Windows.
+  // Follows the file. Polling, because fs.watch is unreliable on Windows.
   const poll = setInterval(() => {
     try {
       const current = sizeOf();
       if (current < position) {
-        // O log foi apagado ou recriado: recomeca do zero
+        // The log was deleted or recreated: start over from zero
         position = 0;
         send('reset', '');
       }
@@ -177,11 +176,11 @@ function streamLog(req, res, name) {
         position = next.position;
       }
     } catch {
-      // arquivo em uso no momento da leitura: tenta de novo no proximo ciclo
+      // file in use at the moment of reading: try again on the next cycle
     }
   }, POLL_MS);
 
-  // Comentario SSE so para a conexao nao ser considerada ociosa
+  // SSE comment, only so the connection is not considered idle
   const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
 
   req.on('close', () => {
@@ -190,13 +189,13 @@ function streamLog(req, res, name) {
   });
 }
 
-// ---------- rotas ----------
+// ---------- routes ----------
 
 const AGENT_ROUTE = /^\/api\/agents\/([^/]+)\/(review|log)$/;
 
 async function handle(req, res) {
-  if (!ALLOWED_HOSTS.has(req.headers.host)) return sendError(res, 403, 'Host nao permitido');
-  if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, 405, 'So leitura');
+  if (!ALLOWED_HOSTS.has(req.headers.host)) return sendError(res, 403, 'Host not allowed');
+  if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, 405, 'Read-only');
 
   const { pathname } = new URL(req.url, `http://${HOST}:${PORT}`);
 
@@ -207,9 +206,9 @@ async function handle(req, res) {
   const route = pathname.match(AGENT_ROUTE);
   if (route) {
     const name = decodeURIComponent(route[1]);
-    // Valida o nome e confere se o agente existe antes de tocar em qualquer arquivo
+    // Validate the name and check the agent exists before touching any file
     if (!orchestrator.isValidName(name) || !orchestrator.listAgentNames().includes(name)) {
-      return sendError(res, 404, 'Agente nao encontrado');
+      return sendError(res, 404, 'Agent not found');
     }
     if (route[2] === 'review') return sendJson(res, 200, agentReview(name));
     return streamLog(req, res, name);
@@ -221,21 +220,21 @@ async function handle(req, res) {
 const server = createServer((req, res) => {
   handle(req, res).catch((error) => {
     console.error(error);
-    if (!res.headersSent) sendError(res, 500, 'Erro interno');
+    if (!res.headersSent) sendError(res, 500, 'Internal error');
     else res.end();
   });
 });
 
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
-    printError(`A porta ${PORT} ja esta em uso`, 'Feche o outro dashboard ou defina outra porta em DASHBOARD_PORT no .env.');
+    printError(`Port ${PORT} is already in use`, 'Close the other dashboard or set another port in DASHBOARD_PORT in the .env file.');
   } else {
     printError(error.message);
   }
   process.exit(1);
 });
 
-// O REPO_URL pode trazer usuario e senha (https://user:token@host/...): nunca vai para a tela
+// REPO_URL may carry a user and password (https://user:token@host/...): it never reaches the screen
 function safeRepoUrl(repoUrl) {
   try {
     const url = new URL(repoUrl);
@@ -243,7 +242,7 @@ function safeRepoUrl(repoUrl) {
     url.password = '';
     return url.toString().replace(/\/$/, '');
   } catch {
-    return repoUrl; // formato scp (git@host:grupo/projeto.git): nao carrega senha
+    return repoUrl; // scp format (git@host:group/project.git): carries no password
   }
 }
 
@@ -252,19 +251,19 @@ function printBanner() {
   const url = `http://localhost:${PORT}/`;
   const total = orchestrator.listAgentNames().length;
   const agents = total
-    ? `${bold(total)} ${total === 1 ? 'agente' : 'agentes'} em ${dim(`${orchestrator.AGENTS_FOLDER}/`)}`
-    : `${dim('nenhum ainda, crie com')} ${cyan('node index.js create <tarefa>')}`;
+    ? `${bold(total)} ${total === 1 ? 'agent' : 'agents'} in ${dim(`${orchestrator.AGENTS_FOLDER}/`)}`
+    : `${dim('none yet, create one with')} ${cyan('node index.js create <task>')}`;
   const provider = config.providerName === 'gitlab' ? 'GitLab' : 'GitHub';
 
   console.log();
-  console.log(`  ${green('●')} ${bold('Orquestrador de agentes')} ${dim(`v${version}`)}  ${dim('dashboard')}`);
+  console.log(`  ${green('●')} ${bold('Agent Orchestrator')} ${dim(`v${version}`)}  ${dim('dashboard')}`);
   console.log();
   console.log(row('Local', cyan(link(url))));
-  console.log(row('Agentes', agents));
+  console.log(row('Agents', agents));
   console.log(row('Repo', safeRepoUrl(config.repo), { icon: dim('➜') }));
-  console.log(row('Provedor', `${provider} ${dim(`(${config.provider.reviewName})`)} ${dim('·')} base ${bold(config.base)}`, { icon: dim('➜') }));
+  console.log(row('Provider', `${provider} ${dim(`(${config.provider.reviewName})`)} ${dim('·')} base ${bold(config.base)}`, { icon: dim('➜') }));
   console.log();
-  console.log(`  ${dim('Segure Ctrl e clique no link para abrir  ·  Ctrl+C para parar')}`);
+  console.log(`  ${dim('Hold Ctrl and click the link to open it  ·  Ctrl+C to stop')}`);
   console.log();
 }
 

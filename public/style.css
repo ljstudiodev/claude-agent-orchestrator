@@ -29,7 +29,7 @@ body {
   font: 14px/1.5 var(--sans);
 }
 
-/* ---------- barra do topo ---------- */
+/* ---------- top bar ---------- */
 
 .topbar {
   display: flex;
@@ -50,7 +50,7 @@ body {
 
 .topbar-status { color: var(--muted); font-size: 13px; }
 
-/* ---------- abas ---------- */
+/* ---------- tabs ---------- */
 
 .tabs {
   display: flex;
@@ -99,7 +99,7 @@ body {
   .dot.working { animation: none; }
 }
 
-/* ---------- painel do agente ---------- */
+/* ---------- agent panel ---------- */
 
 .panel {
   flex: 1;
@@ -192,7 +192,7 @@ body {
 
 .line {
   display: grid;
-  grid-template-columns: 74px 68px 1fr;
+  grid-template-columns: 74px 68px minmax(0, 1fr);
   gap: 0 10px;
   padding: 1px 16px;
 }
@@ -215,7 +215,7 @@ body {
 .header-line:first-child { margin-top: 0; border-top: none; padding-top: 0; }
 .plain { padding: 1px 16px; color: var(--muted); white-space: pre-wrap; }
 
-/* ---------- vazio e erro ---------- */
+/* ---------- empty and error ---------- */
 
 .empty {
   margin: auto;
@@ -237,3 +237,18 @@ body {
 }
 
 .log-empty { margin: auto; color: var(--muted); }
+
+/* ---------- narrow screens ---------- */
+
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; padding: 10px 14px; }
+  .tabs { padding: 8px 14px 0; }
+  .panel { padding: 14px; }
+  .agent-head h2 { font-size: 16px; }
+
+  /* time and kind share the first row, the text gets the full width below */
+  .line { grid-template-columns: auto 1fr; padding: 3px 12px; }
+  .line .text { grid-column: 1 / -1; }
+  .header-line { margin: 10px 12px 4px; }
+  .plain { padding: 1px 12px; }
+}
