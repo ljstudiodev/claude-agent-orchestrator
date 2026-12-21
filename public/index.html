@@ -15,7 +15,11 @@
     <div class="topbar-status" id="summary" aria-live="polite"></div>
   </header>
 
-  <nav class="tabs" id="tabs" role="tablist" aria-label="Agents"></nav>
+  <div class="tabbar" id="tabbar">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Agents"></nav>
+    <button type="button" class="btn small new-agent" id="new-agent">+ New agent</button>
+  </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <main id="panel" class="panel" role="tabpanel"></main>
 

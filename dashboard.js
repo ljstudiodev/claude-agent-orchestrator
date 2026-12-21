@@ -31,7 +31,7 @@ const CONTENT_TYPES = {
 };
 
 // Only these files are served from public/: no building a path from the URL
-const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/setup.js': 'setup.js', '/style.css': 'style.css' };
+const STATIC_FILES = { '/': 'index.html', '/app.js': 'app.js', '/setup.js': 'setup.js', '/dialog.js': 'dialog.js', '/agent-actions.js': 'agent-actions.js', '/style.css': 'style.css' };
 
 const SECURITY_HEADERS = {
   'Cache-Control': 'no-store',

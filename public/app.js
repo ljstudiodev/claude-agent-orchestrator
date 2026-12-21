@@ -2,6 +2,7 @@
 // The log content comes from the agent (it can be any text), so everything is inserted with
 // textContent, never as HTML.
 
+import { createAgentActions } from '/agent-actions.js';
 import { renderSetup } from '/setup.js';
 
 const REFRESH_MS = 4000;
@@ -22,8 +23,15 @@ const TEXT = {
   },
   empty: {
     title: 'No agents yet',
-    hint: 'Create a task from the terminal and it shows up here by itself:',
-    command: 'node index.js create my-task',
+    hint: 'An agent works on one task in its own copy of the repository. Create the first one:',
+    create: 'New agent',
+  },
+  actions: {
+    newAgent: '+ New agent',
+    openPr: (reviewName) => `Open ${reviewName}`,
+    clean: 'Clean up',
+    cleanRunning: 'Stop the agent first',
+    dismiss: 'Dismiss',
   },
   chips: {
     wrongBranchNote: 'not the expected branch',
@@ -94,6 +102,7 @@ const summaryEl = document.getElementById('summary');
 
 let agents = [];
 let reviewName = 'PR';
+let branchPrefix = 'feature';
 let active = decodeURIComponent(location.hash.slice(1)) || null;
 let stream = null; // { source, name } of the hook log
 let chatSource = null; // EventSource of the conversation
@@ -141,11 +150,58 @@ async function postJson(url, body) {
     body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `${response.status}`);
+  if (!response.ok) {
+    // "code" says what kind of failure it was; "details" is what git printed
+    throw Object.assign(new Error(data.error || `${response.status}`), { code: data.code, details: data.details });
+  }
   return data;
 }
 
 const agentUrl = (name, action) => `/api/agents/${encodeURIComponent(name)}/${action}`;
+
+// ---------- notices ----------
+
+const toastsEl = document.getElementById('toasts');
+
+function notify(kind, text, link) {
+  const toast = el('div', `toast ${kind}`);
+  toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  toast.append(el('span', '', text));
+  // Only an https address that the server found in what gh/glab printed
+  if (link && /^https:\/\//.test(link.href)) {
+    const a = el('a', '', link.label);
+    a.href = link.href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    toast.append(a);
+  }
+  const close = el('button', 'toast-close', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', TEXT.actions.dismiss);
+  close.addEventListener('click', () => toast.remove());
+  toast.append(close);
+  toastsEl.append(toast);
+  setTimeout(() => toast.remove(), link ? 20000 : 6000);
+}
+
+// ---------- create, pull request and clean up ----------
+
+const agentActions = createAgentActions({
+  postJson,
+  agentUrl,
+  info: () => ({ branchPrefix, reviewName }),
+  notify,
+  onCreated: async (name) => {
+    await refresh();
+    select(name);
+  },
+  onChanged: () => {
+    reviewCache = {};
+    return refresh();
+  },
+});
+
+document.getElementById('new-agent').addEventListener('click', () => agentActions.newAgentDialog());
 
 // ---------- tabs ----------
 
@@ -216,7 +272,10 @@ function renderEmpty() {
   closeStream();
   view = null;
   const box = el('div', 'empty');
-  box.append(el('h2', '', TEXT.empty.title), el('p', '', TEXT.empty.hint), el('code', '', TEXT.empty.command));
+  const create = el('button', 'btn primary', TEXT.empty.create);
+  create.type = 'button';
+  create.addEventListener('click', () => agentActions.newAgentDialog());
+  box.append(el('h2', '', TEXT.empty.title), el('p', '', TEXT.empty.hint), create);
   panelEl.replaceChildren(box);
 }
 
@@ -227,8 +286,16 @@ function openPanel() {
 
   const title = el('h2', '', agent.name);
   const chips = el('div', 'chips');
+  const prButton = el('button', 'btn small', TEXT.actions.openPr(reviewName));
+  const cleanButton = el('button', 'btn small danger', TEXT.actions.clean);
+  prButton.type = cleanButton.type = 'button';
+  prButton.addEventListener('click', () => agentActions.openPrDialog(agent));
+  cleanButton.addEventListener('click', () => agentActions.cleanDialog(agent));
+  const buttons = el('div', 'agent-actions');
+  buttons.append(prButton, cleanButton);
+
   const head = el('div', 'agent-head');
-  head.append(title, chips);
+  head.append(title, chips, buttons);
 
   // Two ways to look at an agent: the conversation (started from here) and the hook log (also
   // written by agents run from the terminal)
@@ -244,11 +311,19 @@ function openPanel() {
 
   const body = el('div', 'mode-body');
   panelEl.replaceChildren(head, modes, body);
-  view = { chips, name: agent.name, body, modeButtons, mode: null };
+  view = { chips, name: agent.name, body, modeButtons, mode: null, cleanButton };
 
   renderChips(agent);
+  renderActionButtons(agent);
   loadReview(agent.name);
   setMode(agent.chat || !agent.lastActivity ? 'chat' : 'log');
+}
+
+// A conversation that is still running holds the folder: it has to be stopped before cleaning up
+function renderActionButtons(agent) {
+  const running = ACTIVE_STATES.has(agent.chat?.state);
+  view.cleanButton.disabled = running;
+  view.cleanButton.title = running ? TEXT.actions.cleanRunning : '';
 }
 
 function setMode(mode) {
@@ -642,6 +717,7 @@ async function refresh() {
     const data = await getJson('/api/agents');
     agents = data.agents;
     reviewName = data.reviewName;
+    branchPrefix = data.branchPrefix ?? branchPrefix;
   } catch {
     summaryEl.textContent = TEXT.summary.offline;
     return;
@@ -663,6 +739,7 @@ async function refresh() {
   else {
     const agent = agents.find((a) => a.name === active);
     renderChips(agent);
+    renderActionButtons(agent);
     loadReview(active);
     // An agent started elsewhere (another tab or window) appears here without a reload
     if (view.mode === 'chat' && view.chat && agent.chat && !chatSource) openChatStream();
@@ -679,7 +756,7 @@ async function start() {
   }
 
   if (setup.needed) {
-    tabsEl.hidden = true;
+    document.getElementById('tabbar').hidden = true;
     summaryEl.textContent = TEXT.summary.setup;
     return renderSetup({ root: panelEl, el, getJson, postJson, defaults: setup.defaults });
   }
