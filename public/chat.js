@@ -1,6 +1,6 @@
 import { el } from '/dom.js';
 import { agentUrl, postJson } from '/api.js';
-import { state } from '/state.js';
+import { findEntry, state } from '/state.js';
 import { scrollToBottom } from '/scroll.js';
 import { TEXT } from '/text.js';
 
@@ -110,10 +110,11 @@ function applyState(chat, chatState) {
   chat.interrupt.hidden = chat.stop.hidden = !active;
   chat.interrupt.disabled = chatState !== 'working';
 
-  chat.label.textContent = active ? TEXT.chat.messageLabel : TEXT.chat.taskLabel;
-  chat.input.placeholder = active ? TEXT.chat.messagePlaceholder : TEXT.chat.taskPlaceholder;
+  const master = state.view?.master;
+  chat.label.textContent = master ? TEXT.master.label : active ? TEXT.chat.messageLabel : TEXT.chat.taskLabel;
+  chat.input.placeholder = master ? TEXT.master.placeholder : active ? TEXT.chat.messagePlaceholder : TEXT.chat.taskPlaceholder;
   chat.input.setAttribute('aria-label', chat.label.textContent);
-  chat.submit.textContent = active ? TEXT.chat.send : chatState === 'idle' ? TEXT.chat.start : TEXT.chat.again;
+  chat.submit.textContent = master || active ? TEXT.chat.send : chatState === 'idle' ? TEXT.chat.start : TEXT.chat.again;
 }
 
 export function openChatStream() {
@@ -160,6 +161,12 @@ async function submitComposer(chat, refresh) {
   }
 }
 
+function masterIntro() {
+  const box = el('div', 'empty');
+  box.append(el('div', 'empty-mark'), el('h2', '', TEXT.master.title), el('p', '', TEXT.master.hint));
+  return box;
+}
+
 function buildHeaderBar(status, interrupt, stop) {
   const actions = el('div', 'chat-actions');
   actions.append(interrupt, stop);
@@ -188,7 +195,7 @@ export function buildChatView(refresh) {
 
   const list = el('div', 'chat');
   list.tabIndex = 0;
-  list.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${view.name}`);
+  list.setAttribute('aria-label', `${TEXT.log.ariaLabel} ${view.master ? TEXT.master.tab : view.name}`);
   list.setAttribute('aria-live', 'polite');
 
   const { composer, input, label, submit } = buildComposer();
@@ -224,7 +231,8 @@ export function buildChatView(refresh) {
   interrupt.addEventListener('click', () => sendAction('interrupt', {}));
   stop.addEventListener('click', () => sendAction('stop', {}));
 
-  const agent = state.agents.find((a) => a.name === view.name);
+  const agent = findEntry(view.name);
   applyState(chat, agent?.chat?.state ?? 'idle');
   if (agent?.chat) openChatStream();
+  else if (view.master) list.append(masterIntro());
 }

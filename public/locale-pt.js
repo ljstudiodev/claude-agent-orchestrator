@@ -9,10 +9,12 @@ export const pt = {
       offline: 'não foi possível falar com o servidor',
     },
     page: { agents: 'Agentes', language: 'Idioma' },
-    empty: {
-      title: 'Nenhum agente ainda',
-      hint: 'Cada agente trabalha em uma tarefa, em uma cópia própria do repositório.',
-      create: 'Novo agente',
+    master: {
+      tab: 'Mestre',
+      title: 'Seus agentes, em uma só conversa',
+      hint: 'Peça o que precisa com suas palavras. O mestre cria os agentes, passa a tarefa e acompanha o trabalho. Você aprova cada mudança.',
+      label: 'Mensagem para o mestre',
+      placeholder: 'Por exemplo: crie um agente para corrigir o bug do login. Enter envia, Shift+Enter quebra a linha.',
     },
     footer: { setup: 'Configuração inicial' },
     actions: {

@@ -9,10 +9,12 @@ export const es = {
       offline: 'no se puede conectar con el servidor',
     },
     page: { agents: 'Agentes', language: 'Idioma' },
-    empty: {
-      title: 'Aún no hay agentes',
-      hint: 'Cada agente trabaja en una tarea, en su propia copia del repositorio.',
-      create: 'Nuevo agente',
+    master: {
+      tab: 'Maestro',
+      title: 'Tus agentes, en una sola conversación',
+      hint: 'Pide lo que necesitas con tus palabras. El maestro crea los agentes, les da la tarea y sigue su trabajo. Tú apruebas cada cambio.',
+      label: 'Mensaje para el maestro',
+      placeholder: 'Por ejemplo: crea un agente para corregir el error del login. Enter envía, Shift+Enter añade una línea.',
     },
     footer: { setup: 'Configuración inicial' },
     actions: {

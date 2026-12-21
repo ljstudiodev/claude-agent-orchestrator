@@ -107,8 +107,11 @@ export function agentFolder(name) {
   return join(AGENTS_FOLDER, name);
 }
 
+// "master" is the name of the master agent's tab, so no agent can have it
+const RESERVED_NAMES = new Set(['master']);
+
 export function isValidName(name) {
-  return /^[a-z0-9][a-z0-9_-]*$/i.test(name);
+  return /^[a-z0-9][a-z0-9_-]*$/i.test(name) && !RESERVED_NAMES.has(name.toLowerCase());
 }
 
 const INVALID_NAME = (name) => `${name}: invalid name, use letters, numbers, - and _`;

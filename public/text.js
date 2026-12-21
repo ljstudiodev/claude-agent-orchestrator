@@ -10,10 +10,12 @@ export const TEXT = localize('app', {
     waiting: 'waiting for you',
     offline: 'cannot reach the server',
   },
-  empty: {
-    title: 'No agents yet',
-    hint: 'Each agent works on one task, in its own copy of the repository.',
-    create: 'New agent',
+  master: {
+    tab: 'Master',
+    title: 'Your agents, in one conversation',
+    hint: 'Ask for what you need in plain words. The master creates the agents, briefs them and follows their work. You approve every change.',
+    label: 'Message to the master',
+    placeholder: 'For example: create an agent to fix the login bug. Enter sends, Shift+Enter adds a line.',
   },
   footer: { setup: 'First-time setup' },
   actions: {

@@ -1,5 +1,5 @@
 import { el } from '/dom.js';
-import { closeStreams, state } from '/state.js';
+import { MASTER, closeStreams, findEntry, state } from '/state.js';
 import { loadReview, renderChips } from '/chips.js';
 import { ACTIVE_STATES, buildChatView } from '/chat.js';
 import { buildLogView } from '/log.js';
@@ -8,19 +8,8 @@ import { TEXT } from '/text.js';
 const panelEl = document.getElementById('panel');
 
 export function createPanel({ agentActions, refresh }) {
-  function renderEmpty() {
-    closeStreams();
-    state.view = null;
-    const create = el('button', 'btn primary', TEXT.empty.create);
-    create.type = 'button';
-    create.addEventListener('click', () => agentActions.newAgentDialog());
-
-    const box = el('div', 'empty');
-    box.append(el('div', 'empty-mark'), el('h2', '', TEXT.empty.title), el('p', '', TEXT.empty.hint), create);
-    panelEl.replaceChildren(box);
-  }
-
   function renderActionButtons(agent) {
+    if (agent.master) return;
     const running = ACTIVE_STATES.has(agent.chat?.state);
     state.view.cleanButton.disabled = running;
     state.view.cleanButton.title = running ? TEXT.actions.cleanRunning : '';
@@ -71,10 +60,20 @@ export function createPanel({ agentActions, refresh }) {
     return { modes, modeButtons };
   }
 
+  function openMasterPanel() {
+    const head = el('div', 'agent-head');
+    head.append(el('h2', '', TEXT.master.tab));
+    const body = el('div', 'mode-body');
+    panelEl.replaceChildren(head, body);
+    state.view = { name: MASTER, master: true, body, modeButtons: {}, mode: 'chat' };
+    buildChatView(refresh);
+  }
+
   function openPanel() {
     closeStreams();
-    const agent = state.agents.find((a) => a.name === state.active);
+    const agent = findEntry(state.active);
     if (!agent) return;
+    if (agent.master) return openMasterPanel();
 
     const { head, chips, cleanButton } = buildHead(agent);
     const { modes, modeButtons } = buildModes();
@@ -90,10 +89,7 @@ export function createPanel({ agentActions, refresh }) {
 
   function rebuild() {
     const { view } = state;
-    if (!view) {
-      renderEmpty();
-      return;
-    }
+    if (!view) return;
     const { mode } = view;
     const draft = view.chat?.input.value ?? '';
     openPanel();
@@ -101,5 +97,5 @@ export function createPanel({ agentActions, refresh }) {
     if (draft && state.view?.chat) state.view.chat.input.value = draft;
   }
 
-  return { openPanel, renderEmpty, renderActionButtons, rebuild };
+  return { openPanel, renderActionButtons, rebuild };
 }

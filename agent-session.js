@@ -60,6 +60,7 @@ export class AgentSession extends EventEmitter {
   #pending = new Map(); // permission id -> { resolve, event }
   #nextEventId = 1;
   #nextPermissionId = 1;
+  #autoAllow;
 
   /**
    * @param {object} options
@@ -69,11 +70,15 @@ export class AgentSession extends EventEmitter {
    * @param {string} [options.claudeBin]  the Claude Code executable to run (see resolveClaude in orchestrator.js)
    * @param {'argv'|'initialize'} [options.settingsDelivery]  how the settings reach Claude Code; 'initialize' needs 2.1.327+
    * @param {Function} [options.queryFn]  replaces the SDK's query(), for tests
+   * @param {object} [options.queryOptions]  more SDK options (system prompt, tools, MCP servers...)
+   * @param {Function} [options.autoAllow]   (toolName, input) => true to run a tool without asking; the default allows reading inside the folder
+   * @param {Function} [options.describeTool] (toolName, input) => { tool, summary } to word a permission card
    */
   constructor(options) {
     super();
     this.#options = options;
     this.#queryFn = options.queryFn ?? sdkQuery;
+    this.#autoAllow = options.autoAllow ?? ((toolName, input) => READ_ONLY_TOOLS.has(toolName) && this.#isInsideFolder(input?.file_path ?? input?.path));
     this.name = options.name;
     this.folder = resolve(options.folder);
     this.state = 'idle'; // idle | working | needs_permission | waiting | stopped | error
@@ -150,6 +155,7 @@ export class AgentSession extends EventEmitter {
   async #run() {
     const { claudeBin, settings, settingsDelivery } = this.#options;
     const options = {
+      ...this.#options.queryOptions,
       cwd: this.folder,
       abortController: this.#abort,
       canUseTool: (toolName, input, info) => this.#decide(toolName, input, info),
@@ -191,7 +197,13 @@ export class AgentSession extends EventEmitter {
         if (block.type === 'text' && block.text?.trim()) {
           this.#record({ type: 'assistant_text', text: block.text });
         } else if (block.type === 'tool_use') {
-          this.#record({ type: 'tool_use', toolUseId: block.id, tool: block.name, summary: summarizeInput(block.name, block.input) });
+          const described = this.#options.describeTool?.(block.name, block.input);
+          this.#record({
+            type: 'tool_use',
+            toolUseId: block.id,
+            tool: described?.tool ?? block.name,
+            summary: described?.summary ?? summarizeInput(block.name, block.input),
+          });
         }
       }
       return;
@@ -236,16 +248,16 @@ export class AgentSession extends EventEmitter {
 
   // Called by the SDK before it runs a tool that is not already allowed
   #decide(toolName, input, { signal } = {}) {
-    if (READ_ONLY_TOOLS.has(toolName) && this.#isInsideFolder(input?.file_path ?? input?.path)) {
-      return Promise.resolve({ behavior: 'allow' });
-    }
+    if (this.#autoAllow(toolName, input)) return Promise.resolve({ behavior: 'allow' });
+
+    const described = this.#options.describeTool?.(toolName, input);
 
     const id = `p${this.#nextPermissionId++}`;
     const event = this.#record({
       type: 'permission',
       permissionId: id,
-      tool: toolName,
-      summary: summarizeInput(toolName, input),
+      tool: described?.tool ?? toolName,
+      summary: described?.summary ?? summarizeInput(toolName, input),
       detail: describeInput(input),
       status: 'pending',
     });

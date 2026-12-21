@@ -9,6 +9,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as actions from './actions.js';
 import { SessionError, createSessionManager } from './agent-session.js';
+import { MASTER_NAME, createMaster } from './master.js';
 import * as orchestrator from './orchestrator.js';
 import * as setup from './setup.js';
 
@@ -129,14 +130,15 @@ export function createDashboard({
 }) {
   let config = null;
   let sessions = null;
+  let master = null;
   let saving = false;
   const busy = new Map(); // agent name -> the slow action running for it (create, pr, clean)
 
   function activate(newConfig) {
     config = newConfig;
     sessions = createSessionManager({ config, queryFn });
+    master = createMaster({ config, queryFn, claudeBin: config.claudeBin, ops: masterOperations });
   }
-  if (initialConfig) activate(initialConfig);
 
   // ---------- security ----------
   //
@@ -384,6 +386,52 @@ export function createDashboard({
     return { name, message: result.message };
   }
 
+  // What the master agent can do: the same operations the page offers, with the same checks
+  function requireAgent(name) {
+    if (!orchestrator.isValidName(name) || !orchestrator.listAgentNames().includes(name)) {
+      throw new RequestError(404, `${name}: there is no such agent`);
+    }
+  }
+
+  const masterOperations = {
+    async listAgents() {
+      const agents = await listAgents();
+      return agents.map((agent) => ({ ...agent, review: reviewCache.get(agent.name)?.value ?? null }));
+    },
+    async createAgent(name) {
+      if (!orchestrator.isValidName(name)) throw new RequestError(400, `${name}: invalid name, use letters, numbers, - and _`, { code: 'invalid_name' });
+      return createAgent(name);
+    },
+    startAgent(name, task) {
+      requireAgent(name);
+      return sessions.start(name, task);
+    },
+    sendToAgent(name, text) {
+      requireAgent(name);
+      const session = sessions.get(name);
+      if (!session) throw new RequestError(404, `${name}: the agent was not started from the dashboard`);
+      session.send(text);
+    },
+    conversation(name, last) {
+      requireAgent(name);
+      const events = sessions.get(name)?.events ?? [];
+      return events
+        .filter((event) => event.type === 'user' || event.type === 'assistant_text')
+        .map((event) => ({ role: event.type === 'user' ? 'user' : 'agent', text: event.text }))
+        .slice(-last);
+    },
+    async openPr(name) {
+      requireAgent(name);
+      const result = await runSlow('pr', name);
+      return { message: result.message, url: result.url };
+    },
+    async cleanAgent(name) {
+      requireAgent(name);
+      if (sessions.get(name)?.isActive) throw new RequestError(409, `${name}: stop the agent before cleaning it up`, { code: 'running' });
+      return runSlow('clean', name, { force: false });
+    },
+  };
+
   async function runAction(action, name, body) {
     if (action === 'start') {
       const session = sessions.start(name, textField(body, 'task'));
@@ -410,7 +458,10 @@ export function createDashboard({
 
     const session = sessions.get(name);
     if (!session) throw new RequestError(404, `${name}: the agent was not started from the dashboard`);
+    return runSessionAction(session, action, body);
+  }
 
+  async function runSessionAction(session, action, body) {
     switch (action) {
       case 'message':
         session.send(textField(body, 'text'));
@@ -434,6 +485,16 @@ export function createDashboard({
         throw new RequestError(404, 'Not found');
     }
   }
+
+  // The master agent is a conversation like the others, started by its first message
+  async function runMasterAction(action, body) {
+    if (action === 'start') return { state: master.start(textField(body, 'task')).state };
+    const session = master.get();
+    if (!session) throw new RequestError(404, 'The master agent was not started yet');
+    return runSessionAction(session, action, body);
+  }
+
+  if (initialConfig) activate(initialConfig);
 
   // ---------- routes ----------
 
@@ -518,6 +579,7 @@ export function createDashboard({
         agents: await listAgents(),
         reviewName: config.provider.reviewName,
         branchPrefix: config.workPrefix,
+        master: master.get() ? { state: master.get().state } : null,
       });
     }
 
@@ -525,6 +587,17 @@ export function createDashboard({
     if (!route) return sendError(res, 404, 'Not found');
     const name = decodeURIComponent(route[1]);
     const action = route[2];
+
+    if (name === MASTER_NAME) {
+      if (req.method === 'POST') {
+        if (!['start', 'message', 'permission', 'interrupt', 'stop'].includes(action)) return sendError(res, 404, 'Not found');
+        if (!allowedOrigins.has(req.headers.origin)) return sendError(res, 403, 'Origin not allowed');
+        return sendJson(res, 200, await runMasterAction(action, await readJson(req)));
+      }
+      if (action !== 'chat') return sendError(res, 404, 'Not found');
+      if (!master.get()) return sendError(res, 404, 'The master agent was not started yet');
+      return streamChat(req, res, master.get());
+    }
 
     // Validate the name and check the agent exists before touching any file
     if (!orchestrator.isValidName(name) || !orchestrator.listAgentNames().includes(name)) {
@@ -568,14 +641,19 @@ export function createDashboard({
     get sessions() {
       return sessions;
     },
+    get master() {
+      return master;
+    },
     // Ends every running agent, so no Claude process is left behind
     stopAll() {
       sessions?.stopAll();
+      master?.stop();
       actions.stopRunningActions();
     },
     // Stops every agent and the server
     close() {
       sessions?.stopAll();
+      master?.stop();
       actions.stopRunningActions();
       server.closeAllConnections?.();
       return new Promise((resolve) => server.close(resolve));

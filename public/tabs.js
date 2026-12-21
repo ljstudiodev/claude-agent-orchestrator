@@ -1,5 +1,5 @@
 import { el } from '/dom.js';
-import { state } from '/state.js';
+import { MASTER, entries, state } from '/state.js';
 import { TEXT } from '/text.js';
 
 const tabsEl = document.getElementById('tabs');
@@ -13,20 +13,20 @@ export function labelTabs() {
 labelTabs();
 
 function createTab(name, select) {
-  const tab = el('button', 'tab');
+  const tab = el('button', name === MASTER ? 'tab master' : 'tab');
   tab.type = 'button';
   tab.setAttribute('role', 'tab');
   tab.id = `tab-${name}`;
   tab.dataset.name = name;
-  tab.append(el('span', 'dot'), name);
+  tab.append(el('span', 'dot'), el('span', 'tab-name'));
   tab.addEventListener('click', () => select(name));
   tab.addEventListener('keydown', (event) => {
     const step = ARROW_STEPS[event.key];
     if (!step) return;
     event.preventDefault();
-    const { agents } = state;
-    const index = agents.findIndex((a) => a.name === name);
-    const next = agents[(index + step + agents.length) % agents.length];
+    const all = entries();
+    const index = all.findIndex((entry) => entry.name === name);
+    const next = all[(index + step + all.length) % all.length];
     select(next.name);
     document.getElementById(`tab-${next.name}`)?.focus();
   });
@@ -35,10 +35,12 @@ function createTab(name, select) {
 
 export function renderTabs(select) {
   const existing = new Map([...tabsEl.children].map((tab) => [tab.dataset.name, tab]));
-  const ordered = state.agents.map((agent) => {
+  const ordered = entries().map((agent) => {
     const tab = existing.get(agent.name) ?? createTab(agent.name, select);
+    const label = agent.master ? TEXT.master.tab : agent.name;
+    tab.querySelector('.tab-name').textContent = label;
     tab.setAttribute('aria-selected', String(agent.name === state.active));
-    tab.setAttribute('aria-label', `${agent.name}, ${TEXT.state[agent.state]}`);
+    tab.setAttribute('aria-label', `${label}, ${TEXT.state[agent.state]}`);
     tab.title = TEXT.state[agent.state];
     tab.querySelector('.dot').className = `dot ${agent.state}`;
     return tab;

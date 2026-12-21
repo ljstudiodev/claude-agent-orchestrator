@@ -2,7 +2,7 @@ import { createAgentActions } from '/agent-actions.js';
 import { renderSetup } from '/setup.js';
 import { mountLanguageSelect, onLanguageChange } from '/i18n.js';
 import { agentUrl, getJson, postJson } from '/api.js';
-import { state } from '/state.js';
+import { MASTER, findEntry, setMaster, state } from '/state.js';
 import { notify } from '/notify.js';
 import { renderChips, loadReview } from '/chips.js';
 import { openChatStream } from '/chat.js';
@@ -68,9 +68,11 @@ function select(name) {
 }
 
 function refreshOpenPanel(agent) {
-  renderChips(agent);
-  panel.renderActionButtons(agent);
-  loadReview(agent.name);
+  if (!agent.master) {
+    renderChips(agent);
+    panel.renderActionButtons(agent);
+    loadReview(agent.name);
+  }
   const { view, chatSource } = state;
   if (view.mode === 'chat' && view.chat && agent.chat && !chatSource) openChatStream();
 }
@@ -79,6 +81,7 @@ async function refresh() {
   try {
     const data = await getJson('/api/agents');
     state.agents = data.agents;
+    setMaster(data.master);
     state.reviewName = data.reviewName;
     state.branchPrefix = data.branchPrefix ?? state.branchPrefix;
   } catch (error) {
@@ -91,23 +94,13 @@ async function refresh() {
     return;
   }
 
-  const { agents } = state;
-  tabbarEl.hidden = !agents.length;
-
-  if (!agents.length) {
-    renderSummary();
-    renderTabs(select);
-    if (state.active || !panelEl.querySelector('.empty')) panel.renderEmpty();
-    state.active = null;
-    return;
-  }
-
-  if (!agents.some((a) => a.name === state.active)) state.active = agents[0].name;
+  tabbarEl.hidden = false;
+  if (!findEntry(state.active)) state.active = MASTER;
   renderSummary();
   renderTabs(select);
 
   if (!state.view || state.view.name !== state.active) panel.openPanel();
-  else refreshOpenPanel(agents.find((a) => a.name === state.active));
+  else refreshOpenPanel(findEntry(state.active));
 }
 
 function showSetupFooter() {
