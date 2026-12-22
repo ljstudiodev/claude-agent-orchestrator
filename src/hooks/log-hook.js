@@ -1,10 +1,10 @@
-// Chamado pelos hooks do Claude Code: node log-hook.js <caminho-do-arquivo-de-log>
-// O Claude manda o JSON do evento pela entrada padrao (stdin).
+// Called by the Claude Code hooks: node src/hooks/log-hook.js <log-file-path>
+// Claude sends the event JSON through standard input (stdin).
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const logFile = process.argv[2];
-if (!logFile) process.exit(0); // hook nunca deve quebrar o agente
+if (!logFile) process.exit(0); // a hook must never break the agent
 
 function shorten(text, max = 200) {
   const oneLine = String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -21,7 +21,7 @@ function describe(event) {
       return `TOOL ${event.tool_name} ${shorten(detail)}`;
     }
     case 'Stop':
-      return 'STOP o agente terminou a resposta';
+      return 'STOP the agent finished its response';
     default:
       return `EVENT ${event.hook_event_name}`;
   }
@@ -34,9 +34,10 @@ process.stdin.on('end', () => {
   try {
     const event = JSON.parse(raw);
     mkdirSync(dirname(logFile), { recursive: true });
-    const line = `[${new Date().toLocaleTimeString('pt-BR')}] ${describe(event)}\n`;
+    // en-GB keeps a 24-hour clock: the dashboard parser expects HH:MM:SS
+    const line = `[${new Date().toLocaleTimeString('en-GB')}] ${describe(event)}\n`;
     appendFileSync(logFile, line);
   } catch {
-    // JSON invalido ou erro de disco: ignora, o agente segue
+    // Invalid JSON or disk error: ignore, the agent carries on
   }
 });

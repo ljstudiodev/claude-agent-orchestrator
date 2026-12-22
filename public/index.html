@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Regent</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/select.css">
+  <link rel="stylesheet" href="/layout.css">
+  <link rel="stylesheet" href="/agent.css">
+  <link rel="stylesheet" href="/buttons.css">
+  <link rel="stylesheet" href="/chat.css">
+  <link rel="stylesheet" href="/git.css">
+  <link rel="stylesheet" href="/markdown.css">
+  <link rel="stylesheet" href="/setup.css">
+  <link rel="stylesheet" href="/help.css">
+  <link rel="stylesheet" href="/choice.css">
+  <link rel="stylesheet" href="/dialog.css">
+  <link rel="stylesheet" href="/toasts.css">
+</head>
+<body>
+  <div class="chrome">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Regent</h1>
+    </div>
+    <div class="topbar-end">
+      <div class="topbar-status" id="summary" aria-live="polite"></div>
+      <button type="button" class="theme-toggle" id="theme"></button>
+      <div id="language"></div>
+    </div>
+  </header>
+
+  <div class="tabbar" id="tabbar" hidden>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Agents"></nav>
+    <button type="button" class="new-agent" id="new-agent">+</button>
+    <button type="button" class="git-toggle" id="git-toggle" aria-controls="git" hidden></button>
+  </div>
+  </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <div class="workarea">
+    <div class="stage">
+      <main id="panel" class="panel" role="tabpanel"></main>
+    </div>
+    <aside id="git" class="git-panel" hidden></aside>
+  </div>
+
+  <footer class="footer" id="footer" hidden>
+    <span class="footer-state" id="footer-state"></span>
+    <span class="footer-actions" id="footer-actions"></span>
+  </footer>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

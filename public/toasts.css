@@ -1,0 +1,31 @@
+.toasts {
+  position: fixed;
+  right: var(--s5);
+  bottom: var(--s5);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: min(420px, calc(100vw - 40px));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s3) var(--s3) calc(var(--s4) + 3px);
+  border-radius: var(--r-md);
+  background: var(--float);
+  box-shadow: inset 3px 0 0 var(--working), var(--elev-4);
+}
+.toast.error { box-shadow: inset 3px 0 0 var(--danger), var(--elev-4); }
+.toast a { color: var(--accent); font-weight: var(--w-strong); white-space: nowrap; }
+.toast-close {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font-size: var(--t-xl);
+  line-height: 1;
+  cursor: pointer;
+}
+.toast-close:hover { color: var(--text); }
