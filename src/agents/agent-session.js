@@ -55,6 +55,7 @@ export class SessionError extends Error {
 export class AgentSession extends EventEmitter {
   #options;
   #queryFn;
+  #contextTokens;
   #queue = []; // user messages waiting to be sent to the SDK
   #wake = null; // resolves the input generator when something arrives
   #closed = false;
@@ -138,28 +139,28 @@ export class AgentSession extends EventEmitter {
   // ---------- starting and talking ----------
 
   // prompt is what is sent to Claude; display is what the person sees as their first message
-  start({ prompt, display = prompt }) {
+  start({ prompt, display = prompt, files = null }) {
     if (this.state !== 'idle') throw new SessionError(`${this.name}: the agent was already started`, 'alreadyStarted', { name: this.name });
     this.#setState('working');
-    this.#record({ type: 'user', text: display });
-    this.#push(prompt);
+    this.#recordUser(display, files);
+    this.#push(prompt, files);
     this.#run();
   }
 
-  send(text) {
+  send(text, files = null) {
     const message = String(text ?? '').trim();
-    if (!message) throw new SessionError('The message is empty.', 'emptyMessage');
+    if (!message && !files) throw new SessionError('The message is empty.', 'emptyMessage');
     if (!this.isActive) throw new SessionError(`${this.name}: the agent is not running`, 'notRunning', { name: this.name });
-    this.#record({ type: 'user', text: message });
+    this.#recordUser(message, files);
     if (this.#pending.size === 0) this.#setState('working');
-    this.#push(message);
+    this.#push(message, files);
   }
 
   // Takes the conversation up again after it stopped (or after a restart): same history, and Claude
   // goes on from where the SDK session was left.
-  resume(text) {
+  resume(text, files = null) {
     const message = String(text ?? '').trim();
-    if (!message) throw new SessionError('The message is empty.', 'emptyMessage');
+    if (!message && !files) throw new SessionError('The message is empty.', 'emptyMessage');
     if (this.isActive) throw new SessionError(`${this.name}: the agent is already running`, 'alreadyRunning', { name: this.name });
     this.#closed = false;
     this.#abort = new AbortController();
@@ -167,13 +168,19 @@ export class AgentSession extends EventEmitter {
     this.#wake = null;
     this.#query = null;
     this.#setState('working');
-    this.#record({ type: 'user', text: message });
-    this.#push(message);
+    this.#recordUser(message, files);
+    this.#push(message, files);
     this.#run();
   }
 
-  #push(text) {
-    this.#queue.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null });
+  // The history keeps only the names of what was attached
+  #recordUser(text, files) {
+    this.#record({ type: 'user', text, ...(files && { attachments: files.names }) });
+  }
+
+  #push(text, files) {
+    const content = files ? [...files.blocks, ...(text ? [{ type: 'text', text }] : [])] : text;
+    this.#queue.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
     this.#wake?.();
   }
 
@@ -234,6 +241,11 @@ export class AgentSession extends EventEmitter {
     }
 
     if (message.type === 'assistant') {
+      // What the last request sent to the model, which is what the next message carries along
+      const usage = message.message?.usage;
+      if (usage && !message.parent_tool_use_id) {
+        this.#contextTokens = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+      }
       for (const block of message.message?.content ?? []) {
         if (block.type === 'text' && block.text?.trim()) {
           this.#record({ type: 'assistant_text', text: block.text });
@@ -273,6 +285,7 @@ export class AgentSession extends EventEmitter {
         isError: Boolean(message.is_error),
         turns: message.num_turns,
         costUsd: message.total_cost_usd,
+        contextTokens: this.#contextTokens,
         durationMs: message.duration_ms,
       });
       if (this.#pending.size === 0) this.#setState('waiting');
@@ -373,13 +386,14 @@ export function createSessionManager({ config, queryFn }) {
     get: (name) => sessions.get(name) ?? null,
 
     // Starts an agent from a task description. The folder must already exist (node index.js create <task>).
-    start(name, task) {
+    start(name, task, files = null) {
       orchestrator.requireAgentFolder(name);
       const existing = sessions.get(name);
       if (existing?.isActive) throw new SessionError(`${name}: the agent is already running`, 'alreadyRunning', { name });
 
       // Same log and hooks as the terminal flow, so the log keeps working for both
-      const logFile = orchestrator.startLog(name, task);
+      const brief = task || 'Look at the attached files.';
+      const logFile = orchestrator.startLog(name, brief);
       const session = new AgentSession({
         name,
         folder: orchestrator.agentFolder(name),
@@ -391,8 +405,14 @@ export function createSessionManager({ config, queryFn }) {
         queryFn,
       });
       sessions.set(name, session);
-      session.start({ prompt: orchestrator.buildPrompt(config, name, task), display: task });
+      session.start({ prompt: orchestrator.buildPrompt(config, name, brief), display: task, files });
       return session;
+    },
+
+    // Closes an agent's conversation: ends it and forgets its history. The folder is not touched.
+    remove(name) {
+      sessions.get(name)?.stop();
+      sessions.delete(name);
     },
 
     // Ends every running agent (used when the server shuts down)

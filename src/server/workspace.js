@@ -1,6 +1,8 @@
 // Everything that exists once the dashboard is configured: the conversations of the agents, the
 // main agent, and the actions on them (create, start, message, answer a permission, open the
 // PR, clean up). The HTTP layer only decides who may call these and how the answer travels.
+import { nameAgent } from '../agents/agent-name.js';
+import { parseAttachments } from '../agents/attachments.js';
 import { createSessionManager } from '../agents/agent-session.js';
 import { createMaster } from '../agents/master.js';
 import { createMasterStore } from '../agents/master-store.js';
@@ -9,6 +11,13 @@ import { createAgentList } from './agent-list.js';
 import { RequestError, textField } from './http.js';
 
 const PERMISSION_DECISIONS = ['allow', 'allow_always', 'deny'];
+
+// What a person sends: text, attachments, or both
+function messageInput(body, field) {
+  const files = parseAttachments(body.attachments);
+  const text = files && !String(body[field] ?? '').trim() ? '' : textField(body, field);
+  return [text, files];
+}
 
 // stateFolder: where the main agent's conversation is kept (none: only in memory)
 export function createWorkspace({ config, queryFn, runSlowAction, stateFolder = null }) {
@@ -61,6 +70,15 @@ export function createWorkspace({ config, queryFn, runSlowAction, stateFolder = 
     return { name, message: result.message };
   }
 
+  // A new agent from its first message: it gets a name, its own clone, and starts on the task
+  async function createFromTask(body) {
+    const [task, files] = messageInput(body, 'task');
+    const name = await nameAgent(task || files.names.join(' '), { taken: orchestrator.listAgentNames(), queryFn, claudeBin: config.claudeBin });
+    await createAgent(name);
+    sessions.start(name, task, files);
+    return { name };
+  }
+
   // What the main agent can do: the same operations the page offers, with the same checks
   const masterOperations = {
     async listAgents() {
@@ -110,7 +128,7 @@ export function createWorkspace({ config, queryFn, runSlowAction, stateFolder = 
   async function runSessionAction(session, action, body) {
     switch (action) {
       case 'message':
-        session.send(textField(body, 'text'));
+        session.send(...messageInput(body, 'text'));
         return { state: session.state };
       case 'permission': {
         const decision = body.decision;
@@ -140,12 +158,18 @@ export function createWorkspace({ config, queryFn, runSlowAction, stateFolder = 
     master,
     agentList,
     createAgent,
+    createFromTask,
     requireAgent,
 
     async runAction(action, name, body) {
       if (action === 'start') {
-        const session = sessions.start(name, textField(body, 'task'));
+        const session = sessions.start(name, ...messageInput(body, 'task'));
         return { state: session.state };
+      }
+
+      if (action === 'reset') {
+        sessions.remove(name);
+        return { state: 'idle' };
       }
 
       // These two do not need a conversation: the agent may never have been started from here
@@ -173,7 +197,7 @@ export function createWorkspace({ config, queryFn, runSlowAction, stateFolder = 
     // go on with it, and one sent after it stopped (or the server restarted) takes it up again
     async runMasterAction(action, body) {
       if (action === 'start' || action === 'message') {
-        return { state: master.send(textField(body, action === 'start' ? 'task' : 'text')).state };
+        return { state: master.send(...messageInput(body, action === 'start' ? 'task' : 'text')).state };
       }
       if (action === 'reset') {
         master.reset();

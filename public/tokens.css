@@ -1,26 +1,28 @@
 :root {
   color-scheme: dark;
 
-  --bg: hsl(40 5% 15%);
-  --surface: hsl(40 5% 19.5%);
-  --surface-2: hsl(40 5% 23.5%);
-  --surface-3: hsl(40 5% 28.5%);
-  --surface-4: hsl(40 5% 34%);
-  --well: hsl(40 6% 11.5%);
-  --float: hsl(40 5% 25%);
-  --bar: hsl(40 6% 11.5%);
+  --bg: hsl(40 5% 12.5%);
+  --surface: hsl(40 5% 16.5%);
+  --surface-2: hsl(40 5% 20%);
+  --surface-3: hsl(40 5% 24.5%);
+  --surface-4: hsl(40 5% 30%);
+  --chat: hsl(40 5% 13.8%);
+  --chat-raise: hsl(40 5% 16.8%);
+  --well: hsl(40 6% 9%);
+  --float: hsl(40 5% 21.5%);
+  --bar: hsl(40 6% 8.5%);
   --hairline: hsl(40 40% 100% / .07);
 
   --text: hsl(40 20% 95%);
   --muted: hsl(40 7% 70%);
   --faint: hsl(40 5% 58%);
 
-  --brand: #fda500;
-  --brand-hi: hsl(42 100% 60%);
-  --brand-lo: hsl(33 100% 42%);
+  --brand: #e39400;
+  --brand-hi: hsl(40 96% 50%);
+  --brand-lo: hsl(33 100% 37%);
   --on-brand: hsl(35 90% 8%);
-  --accent: hsl(40 98% 60%);
-  --logo-star: #fda500;
+  --accent: hsl(39 90% 54%);
+  --logo-star: #e39400;
 
   --working: hsl(146 52% 62%);
   --waiting: hsl(40 78% 62%);
@@ -89,45 +91,45 @@
   --surface-hover: var(--surface-3);
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
+:root[data-theme="light"] {
+  color-scheme: light;
 
-    --bg: hsl(42 16% 94%);
-    --surface: hsl(42 30% 99.5%);
-    --surface-2: hsl(42 20% 96.5%);
-    --surface-3: hsl(42 14% 92%);
-    --surface-4: hsl(42 12% 87%);
-    --well: hsl(42 16% 92%);
-    --float: hsl(42 30% 99.5%);
-    --bar: hsl(42 14% 89.5%);
-    --hairline: hsl(40 40% 20% / .08);
+  --bg: hsl(42 12% 79%);
+  --surface: hsl(42 16% 86%);
+  --surface-2: hsl(42 13% 82.5%);
+  --surface-3: hsl(42 11% 77%);
+  --surface-4: hsl(42 9% 69%);
+  --chat: hsl(42 14% 84%);
+  --chat-raise: hsl(42 12% 80%);
+  --well: hsl(42 11% 76.5%);
+  --float: hsl(42 18% 88%);
+  --bar: hsl(42 10% 72%);
+  --hairline: hsl(40 40% 12% / .12);
 
-    --text: hsl(40 28% 11%);
-    --muted: hsl(40 8% 35%);
-    --faint: hsl(40 6% 45%);
+  --text: hsl(40 30% 9%);
+  --muted: hsl(40 10% 24%);
+  --faint: hsl(40 9% 29%);
 
-    --brand-hi: hsl(42 100% 58%);
-    --brand-lo: hsl(33 100% 42%);
-    --accent: hsl(30 92% 34%);
+  --brand-hi: hsl(40 96% 49%);
+  --brand-lo: hsl(33 100% 37%);
+  --accent: hsl(28 94% 25%);
 
-    --working: hsl(146 58% 28%);
-    --waiting: hsl(34 92% 29%);
-    --danger: hsl(4 68% 45%);
-    --merged: hsl(262 46% 47%);
-    --idle: hsl(40 6% 64%);
+  --working: hsl(146 62% 20%);
+  --waiting: hsl(32 94% 22%);
+  --danger: hsl(4 72% 34%);
+  --merged: hsl(262 48% 36%);
+  --idle: hsl(40 6% 46%);
 
-    --shade: 60 45 10;
-    --hi: 255 255 255;
+  --shade: 60 45 10;
+  --hi: 255 250 235;
 
-    --elev-1: 0 1px 2px rgb(var(--shade) / .1), 0 0 0 1px var(--hairline);
-    --elev-2: 0 2px 4px rgb(var(--shade) / .08), 0 1px 2px rgb(var(--shade) / .12);
-    --elev-3: 0 6px 14px rgb(var(--shade) / .12), 0 2px 4px rgb(var(--shade) / .08);
-    --elev-4: 0 14px 32px rgb(var(--shade) / .16), 0 3px 6px rgb(var(--shade) / .06);
-    --elev-5: 0 28px 64px rgb(var(--shade) / .22), 0 6px 12px rgb(var(--shade) / .05);
-    --inset: inset 0 2px 3px rgb(var(--shade) / .14), 0 1px 0 rgb(var(--hi) / .9);
-    --raise: inset 0 1px 0 rgb(var(--hi) / .9);
-  }
+  --elev-1: 0 1px 2px rgb(var(--shade) / .1), 0 0 0 1px var(--hairline);
+  --elev-2: 0 2px 4px rgb(var(--shade) / .08), 0 1px 2px rgb(var(--shade) / .12);
+  --elev-3: 0 6px 14px rgb(var(--shade) / .12), 0 2px 4px rgb(var(--shade) / .08);
+  --elev-4: 0 14px 32px rgb(var(--shade) / .16), 0 3px 6px rgb(var(--shade) / .06);
+  --elev-5: 0 28px 64px rgb(var(--shade) / .22), 0 6px 12px rgb(var(--shade) / .05);
+  --inset: inset 0 2px 3px rgb(var(--shade) / .14), 0 1px 0 rgb(var(--hi) / .45);
+  --raise: inset 0 1px 0 rgb(var(--hi) / .45);
 }
 
 @media (max-width: 640px) {

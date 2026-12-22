@@ -162,6 +162,8 @@ export function createMaster({ config, ops, queryFn, claudeBin, store = null }) 
         tools: [],
         settingSources: [],
         mcpServers: { [SERVER_NAME]: server() },
+        // Only Regent's tools: the account's connectors would add tens of thousands of tokens to every conversation
+        strictMcpConfig: true,
       },
     });
 
@@ -182,16 +184,16 @@ export function createMaster({ config, ops, queryFn, claudeBin, store = null }) 
 
     // The person's next message: it begins the conversation, goes on with it, or takes it up again
     // after it stopped or the server restarted
-    send(text) {
+    send(text, files = null) {
       if (!session) {
         session = create();
-        session.start({ prompt: text });
+        session.start({ prompt: text, files });
       } else if (session.isActive) {
-        session.send(text);
+        session.send(text, files);
       } else if (session.state === 'idle' && !session.sessionId) {
-        session.start({ prompt: text });
+        session.start({ prompt: text, files });
       } else {
-        session.resume(text);
+        session.resume(text, files);
       }
       return session;
     },

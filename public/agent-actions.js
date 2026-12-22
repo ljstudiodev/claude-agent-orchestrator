@@ -2,17 +2,6 @@ import { showDialog } from '/dialog.js';
 import { localize } from '/i18n.js';
 
 const TEXT = localize('agentActions', {
-  create: {
-    title: 'New agent',
-    intro: 'An agent works on one task, in its own copy of the repository and on its own branch.',
-    label: 'Name of the task',
-    placeholder: 'fix-login-bug',
-    hint: 'Letters, numbers, - and _',
-    willCreate: (folder, branch) => `Creates the folder ${folder} and the branch ${branch}.`,
-    submit: 'Create agent',
-    busy: 'Cloning…',
-    busyNote: 'Cloning the repository. This can take a while for a big one.',
-  },
   pr: {
     title: (reviewName) => `Open a ${reviewName}`,
     text: (branch, reviewName) => `This pushes the branch ${branch} to the remote repository and opens a ${reviewName} for it. Anyone with access to the repository will be able to see it.`,
@@ -72,43 +61,8 @@ function textInput(placeholder) {
   return input;
 }
 
-const NAME = /^[a-z0-9][a-z0-9_-]*$/i;
-
 export function createAgentActions(context) {
-  const { postJson, agentUrl, info, onCreated, onChanged, notify } = context;
-
-  function newAgentDialog() {
-    const { branchPrefix } = info();
-    const input = textInput(TEXT.create.placeholder);
-    const preview = h('p', 'dialog-note');
-    const hint = h('div', 'hint', TEXT.create.hint);
-    const field = labelled('new-agent-name', TEXT.create.label, input);
-    field.append(hint);
-
-    const update = () => {
-      const name = input.value.trim();
-      const valid = NAME.test(name);
-      preview.replaceChildren(...(valid ? [TEXT.create.willCreate(`agents/${name}`, `${branchPrefix}/${name}`)] : []));
-      controller.setConfirmEnabled(valid);
-      hint.classList.toggle('error', name !== '' && !valid);
-    };
-
-    const controller = showDialog({
-      title: TEXT.create.title,
-      body: [h('p', '', TEXT.create.intro), field, preview],
-      confirmLabel: TEXT.create.submit,
-      busyLabel: TEXT.create.busy,
-      busyNote: TEXT.create.busyNote,
-      confirmDisabled: true,
-      onConfirm: async () => {
-        const name = input.value.trim();
-        await postJson('/api/agents', { name });
-        await onCreated(name);
-      },
-    });
-    input.addEventListener('input', update);
-    input.focus();
-  }
+  const { postJson, agentUrl, info, onChanged, notify } = context;
 
   function openPrDialog(agent) {
     const { reviewName } = info();
@@ -182,5 +136,5 @@ export function createAgentActions(context) {
     });
   }
 
-  return { newAgentDialog, openPrDialog, cleanDialog };
+  return { openPrDialog, cleanDialog };
 }

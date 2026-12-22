@@ -4,9 +4,10 @@
 import { createServer } from 'node:http';
 import { SessionError } from '../agents/agent-session.js';
 import { MASTER_NAME } from '../agents/master.js';
+import { commitDiff, fileDiff, gitOverview } from '../core/git-view.js';
 import * as orchestrator from '../core/orchestrator.js';
 import * as actions from './actions.js';
-import { HOST, RequestError, readJson, sendError, sendJson, textField } from './http.js';
+import { HOST, MAX_UPLOAD_BYTES, RequestError, readJson, sendError, sendJson, textField } from './http.js';
 import { createGuard } from './security.js';
 import { REAL_SETUP_TOOLS, createSetupRoutes } from './setup-routes.js';
 import { sendStatic } from './static-files.js';
@@ -14,8 +15,10 @@ import { streamChat, streamLog } from './streams.js';
 import { createWorkspace } from './workspace.js';
 
 const AGENT_ROUTE = /^\/api\/agents\/([^/]+)\/([a-z]+)$/;
-const GET_ROUTES = new Set(['review', 'log', 'chat']);
-const POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop', 'pr', 'clean']);
+const GET_ROUTES = new Set(['review', 'log', 'chat', 'git', 'diff']);
+const UPLOAD_ROUTES = new Set(['start', 'message']);
+const bodyLimit = (action) => (UPLOAD_ROUTES.has(action) ? MAX_UPLOAD_BYTES : undefined);
+const POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop', 'reset', 'pr', 'clean']);
 const MASTER_POST_ROUTES = new Set(['start', 'message', 'permission', 'interrupt', 'stop', 'reset']);
 
 // config is null on a first run (no .env yet): the dashboard then only offers the setup, and
@@ -48,14 +51,14 @@ export function createDashboard({
     if (req.method === 'POST') {
       if (!MASTER_POST_ROUTES.has(action)) return sendError(res, 404, 'Not found');
       requireOrigin(req);
-      return sendJson(res, 200, await workspace.runMasterAction(action, await readJson(req)));
+      return sendJson(res, 200, await workspace.runMasterAction(action, await readJson(req, bodyLimit(action))));
     }
     if (action !== 'chat') return sendError(res, 404, 'Not found');
     if (!master.get()) return sendError(res, 404, 'The main agent was not started yet', { code: 'masterNotStarted' });
     return streamChat(req, res, master.get());
   }
 
-  async function handleAgent(req, res, name, action) {
+  async function handleAgent(req, res, name, action, query) {
     // Validate the name and check the agent exists before touching any file
     if (!orchestrator.isValidName(name) || !orchestrator.listAgentNames().includes(name)) {
       return sendError(res, 404, 'Agent not found', { code: 'agentMissing', params: { name } });
@@ -64,12 +67,18 @@ export function createDashboard({
     if (req.method === 'POST') {
       if (!POST_ROUTES.has(action)) return sendError(res, 404, 'Not found');
       requireOrigin(req);
-      return sendJson(res, 200, await workspace.runAction(action, name, await readJson(req)));
+      return sendJson(res, 200, await workspace.runAction(action, name, await readJson(req, bodyLimit(action))));
     }
 
     if (!GET_ROUTES.has(action)) return sendError(res, 404, 'Not found');
     if (action === 'review') return sendJson(res, 200, workspace.agentList.review(name));
     if (action === 'log') return streamLog(req, res, name);
+    if (action === 'git') return sendJson(res, 200, await gitOverview(workspace.config, name));
+    if (action === 'diff') {
+      const commit = query.get('commit');
+      const diff = commit ? await commitDiff(workspace.config, name, commit) : await fileDiff(name, query.get('file'));
+      return diff ? sendJson(res, 200, diff) : sendError(res, 404, 'That change is no longer there', { code: 'changeGone' });
+    }
 
     const session = workspace.sessions.get(name);
     if (!session) return sendError(res, 404, `${name}: the agent was not started from the dashboard`, { code: 'notStarted', params: { name } });
@@ -96,7 +105,9 @@ export function createDashboard({
     if (pathname === '/api/agents') {
       if (req.method === 'POST') {
         requireOrigin(req);
-        return sendJson(res, 200, await workspace.createAgent(textField(await readJson(req), 'name')));
+        const body = await readJson(req, MAX_UPLOAD_BYTES);
+        if (body.task !== undefined) return sendJson(res, 200, await workspace.createFromTask(body));
+        return sendJson(res, 200, await workspace.createAgent(textField(body, 'name')));
       }
       const { config, master } = workspace;
       return sendJson(res, 200, {
@@ -112,7 +123,7 @@ export function createDashboard({
     const name = decodeURIComponent(route[1]);
 
     if (name === MASTER_NAME) return handleMaster(req, res, route[2]);
-    return handleAgent(req, res, name, route[2]);
+    return handleAgent(req, res, name, route[2], searchParams);
   }
 
   // What each kind of known problem turns into: its status, the message, and the code the page can say in its language

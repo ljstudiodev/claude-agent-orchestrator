@@ -93,3 +93,34 @@
   border-bottom: 2px solid var(--accent);
   transform: translateY(-1px) rotate(45deg);
 }
+
+.menu { min-width: 200px; max-width: 300px; }
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--control-md);
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:focus { background: var(--surface-3); color: var(--text); outline: none; }
+.menu-item .dot { flex: none; margin: 0 2px; }
+.menu-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.menu-plus {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  background:
+    linear-gradient(currentColor, currentColor) center / 11px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 11px no-repeat;
+}
+.menu-heading { padding: var(--s1) var(--s3); color: var(--faint); font-size: var(--t-xs); }
+.menu-divider { height: 1px; margin: var(--s1) var(--s2); background: var(--surface-4); }

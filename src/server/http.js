@@ -3,6 +3,8 @@
 export const HOST = '127.0.0.1'; // only this computer can reach the dashboard
 
 const MAX_BODY_BYTES = 256 * 1024;
+// For the routes that take attachments: 15 MB of files, in base64
+export const MAX_UPLOAD_BYTES = 22 * 1024 * 1024;
 const MAX_TEXT_CHARS = 20000; // longest task or message accepted
 
 export const SECURITY_HEADERS = {
@@ -32,7 +34,7 @@ export function sendError(res, status, message, extra = {}) {
   sendJson(res, status, { error: message, ...extra });
 }
 
-export async function readJson(req) {
+export async function readJson(req, maxBytes = MAX_BODY_BYTES) {
   if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
     throw new RequestError(415, 'Send JSON (Content-Type: application/json)');
   }
@@ -40,7 +42,7 @@ export async function readJson(req) {
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new RequestError(413, 'The request is too large');
+    if (size > maxBytes) throw new RequestError(413, 'The request is too large');
     chunks.push(chunk);
   }
   try {

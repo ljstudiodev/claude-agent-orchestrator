@@ -159,7 +159,7 @@ test('actions need an Origin from the dashboard, a JSON body and a sane size', a
   const broken = await call('POST', path, { body: '{nope', headers: authed({ Origin: origin }) });
   assert.equal(broken.status, 400);
 
-  const huge = await post(path, { task: 'x'.repeat(300 * 1024) });
+  const huge = await post('/api/agents/demo/pr', { title: 'x'.repeat(300 * 1024) });
   assert.equal(huge.status, 413);
 
   const tooLong = await post(path, { task: 'x'.repeat(20001) });
@@ -262,4 +262,27 @@ test('an agent can be started again after it stopped', async () => {
   assert.equal(again.status, 200);
   await post('/api/agents/demo/stop', {});
   writeFileSync('placeholder.txt', 'keeps the temp folder in use until the end');
+});
+
+test('the git routes answer about one agent, and only about changes that exist', async () => {
+  const overview = await call('GET', '/api/agents/demo/git', { headers: authed() });
+  assert.equal(overview.status, 200);
+  assert.deepEqual(overview.json.files, []);
+  assert.equal((await call('GET', '/api/agents/demo/diff?file=..%2Fplaceholder.txt', { headers: authed() })).status, 404);
+  assert.equal((await call('GET', '/api/agents/nope/git', { headers: authed() })).status, 404);
+});
+
+test('files go along with a message, and closing the conversation forgets it', async () => {
+  const data = Buffer.from('remember this').toString('base64');
+  const started = await post('/api/agents/demo/start', { task: 'Read the note', attachments: [{ name: 'note.txt', data }] });
+  assert.equal(started.status, 200);
+
+  const events = await readStream('/api/agents/demo/chat', (items) => items[0]?.data.state === 'waiting');
+  assert.deepEqual(events[0].data.events.findLast((e) => e.type === 'user').attachments, ['note.txt']);
+
+  const binary = await post('/api/agents/demo/message', { text: 'x', attachments: [{ name: 'a.exe', data: Buffer.from([0, 1]).toString('base64') }] });
+  assert.equal(binary.json.code, 'fileType');
+
+  assert.equal((await post('/api/agents/demo/reset', {})).status, 200);
+  assert.equal((await call('GET', '/api/agents/demo/chat', { headers: authed() })).status, 404);
 });

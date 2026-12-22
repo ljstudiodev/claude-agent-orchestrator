@@ -67,3 +67,19 @@ h1, h2, h3 { text-wrap: balance; }
 
 .topbar-end { display: flex; align-items: center; gap: var(--s3); }
 .topbar-status { color: var(--faint); font-size: var(--t-sm); }
+
+.theme-toggle {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  box-shadow: var(--elev-1), var(--raise);
+  color: var(--muted);
+  font-size: var(--t-md);
+  cursor: pointer;
+}
+.theme-toggle::before { content: "\2600\FE0E"; }
+:root[data-theme="light"] .theme-toggle::before { content: "\263E\FE0E"; }
+.theme-toggle:hover { color: var(--text); background: var(--surface-3); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

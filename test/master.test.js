@@ -148,6 +148,7 @@ test('the master runs with no built-in tools, its own tool server, and asks befo
   assert.deepEqual(calls.options.tools, []);
   assert.deepEqual(calls.options.settingSources, []);
   assert.deepEqual(Object.keys(calls.options.mcpServers), ['regent']);
+  assert.equal(calls.options.strictMcpConfig, true, 'the account connectors stay out');
   assert.match(calls.options.systemPrompt, /main agent/);
 
   session.resolvePermission(card.permissionId, 'deny');

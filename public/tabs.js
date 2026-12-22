@@ -6,21 +6,33 @@ const tabsEl = document.getElementById('tabs');
 const summaryEl = document.getElementById('summary');
 const ARROW_STEPS = { ArrowRight: 1, ArrowLeft: -1 };
 
+function createCloseMark(name, close) {
+  const mark = el('span', 'tab-close');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.addEventListener('click', (event) => {
+    event.stopPropagation();
+    close(name);
+  });
+  return mark;
+}
+
 export function labelTabs() {
   tabsEl.setAttribute('aria-label', TEXT.page.agents);
 }
 
 labelTabs();
 
-function createTab(name, select) {
+function createTab(name, select, close) {
   const tab = el('button', name === MASTER ? 'tab master' : 'tab');
   tab.type = 'button';
   tab.setAttribute('role', 'tab');
   tab.id = `tab-${name}`;
   tab.dataset.name = name;
   tab.append(el('span', 'dot'), el('span', 'tab-name'));
+  if (name !== MASTER) tab.append(createCloseMark(name, close));
   tab.addEventListener('click', () => select(name));
   tab.addEventListener('keydown', (event) => {
+    if (event.key === 'Delete' && name !== MASTER) return close(name);
     const step = ARROW_STEPS[event.key];
     if (!step) return;
     event.preventDefault();
@@ -33,15 +45,17 @@ function createTab(name, select) {
   return tab;
 }
 
-export function renderTabs(select) {
+export function renderTabs(select, close) {
   const existing = new Map([...tabsEl.children].map((tab) => [tab.dataset.name, tab]));
   const ordered = entries().map((agent) => {
-    const tab = existing.get(agent.name) ?? createTab(agent.name, select);
-    const label = agent.master ? TEXT.master.tab : agent.name;
+    const tab = existing.get(agent.name) ?? createTab(agent.name, select, close);
+    const label = agent.master ? TEXT.master.tab : agent.draft ? TEXT.draft.tab : agent.name;
     tab.querySelector('.tab-name').textContent = label;
     tab.setAttribute('aria-selected', String(agent.name === state.active));
     tab.setAttribute('aria-label', `${label}, ${TEXT.state[agent.state]}`);
     tab.title = TEXT.state[agent.state];
+    const mark = tab.querySelector('.tab-close');
+    if (mark) mark.title = TEXT.closing.tab;
     tab.querySelector('.dot').className = `dot ${agent.state}`;
     return tab;
   });
